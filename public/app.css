@@ -337,3 +337,30 @@ body.is-present .pr-choose, body.is-present .page { background: var(--y-bg); min
 .pr-close:focus-visible { outline: 3px solid rgb(218 255 107 / .9); outline-offset: 2px; }
 .pr-stage.is-fs .pr-close { display: none; }
 .pr-stage:not(.is-fs) .pr-hud { opacity: .85; }
+
+/* Share: add several people, one tidy row (owner, 20 Dec 2026) */
+.share-add { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: stretch; }
+.share-add .input, .share-add .btn { min-height: var(--y-control, 44px); margin: 0; }
+.sh-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: var(--y-control, 44px); padding: 4px 8px; border: 1px solid var(--y-hair); border-radius: 10px; background: var(--y-field, #fff); cursor: text; box-sizing: border-box; }
+.sh-box:focus-within { border-color: var(--y-forest); box-shadow: 0 0 0 3px rgb(218 255 107 / .6); }
+.sh-chips { display: contents; }
+.sh-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border-radius: var(--y-r-pill); background: var(--y-tint-lichen, #eef7d0); color: var(--y-head); font-size: 13px; font-weight: 600; }
+.sh-chip button { display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+.sh-chip button:hover, .sh-chip button:focus-visible { background: rgb(0 0 0 / .08); }
+.sh-chip .i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; }
+.sh-q { flex: 1 1 140px; min-width: 120px; border: 0; outline: 0; background: transparent; font: inherit; padding: 6px 2px; color: var(--y-ink); }
+.sh-sug { position: absolute; left: 0; top: calc(100% + 4px); z-index: 3; width: min(100%, 420px); margin: 0; padding: 4px; list-style: none; background: var(--y-surface); border: 1px solid var(--y-hair); border-radius: 10px; box-shadow: var(--y-lift); }
+.sh-sug li { display: grid; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.sh-sug li[aria-selected="true"], .sh-sug li:hover { background: var(--y-mist); }
+.sh-msg { min-height: 20px; margin: 10px 0 0; font-size: 13px; color: var(--y-sub); }
+.sh-msg.err { color: var(--y-bad); }
+.share-list li { display: grid; grid-template-columns: minmax(0, 1fr) 128px 40px; align-items: center; gap: 8px; }
+.sh-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sh-who > span:last-child { display: grid; min-width: 0; }
+.sh-who strong, .sh-who .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-list select { width: 100%; }
+.sh-role-fixed { padding-left: 12px; }
+@media (max-width: 520px) { .share-add { grid-template-columns: 1fr 1fr; } .sh-box { grid-column: 1 / -1; } .share-list li { grid-template-columns: minmax(0, 1fr) 112px 40px; } }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sh-box .sh-q, .sh-box .sh-q:focus, .sh-box .sh-q:focus-visible { border: 0; outline: 0; box-shadow: none; min-height: 0; background: transparent; }
+.share-add { align-items: start; }
