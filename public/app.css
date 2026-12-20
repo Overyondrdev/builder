@@ -329,3 +329,11 @@ body.is-present .pr-choose, body.is-present .page { background: var(--y-bg); min
 .rm-foot { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
 .rm-foot .btn { height: 64px; font-size: 18px; }
 @media (prefers-reduced-motion: reduce) { .spinner, .skel, .ed-svg .fld.flash { animation: none; } .btn, .pr-hud { transition: none; } }
+
+/* Presenting: a clear way back to the builder (owner, 20 Dec 2026) */
+.pr-close { position: fixed; top: 12px; right: 12px; z-index: 5; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: var(--y-r-pill); border: 1px solid rgb(255 255 255 / .5); background: rgb(0 0 0 / .6); color: #fff; font: 600 14px/1 var(--y-font); cursor: pointer; }
+.pr-close .i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; }
+.pr-close:hover { background: rgb(0 0 0 / .8); }
+.pr-close:focus-visible { outline: 3px solid rgb(218 255 107 / .9); outline-offset: 2px; }
+.pr-stage.is-fs .pr-close { display: none; }
+.pr-stage:not(.is-fs) .pr-hud { opacity: .85; }
