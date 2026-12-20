@@ -23,12 +23,34 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.lg { height: 52px; padding: 0 26px; font-size: 16px; }
 .btn.on { border-color: var(--y-head); background: var(--y-tint-lichen); }
 .btn .i, .icon-btn .i, .ins .i, .pr-opt .i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.icon-btn { display: inline-grid; place-items: center; width: var(--y-control-sm); height: var(--y-control-sm); border-radius: 999px; border: 1.5px solid transparent; background: transparent; color: var(--y-head); cursor: pointer; }
-.icon-btn:hover { background: var(--y-mist); }
-.link { background: none; border: 0; padding: 0; color: var(--y-head); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.icon-btn { display: inline-grid; place-items: center; width: var(--y-control); height: var(--y-control); border-radius: 999px; border: 1.5px solid var(--y-rule); background: var(--y-surface); color: var(--y-head); cursor: pointer; }
+.icon-btn:hover { border-color: var(--y-head); background: var(--y-mist); }
+.rail-menu.icon-btn, .ed-tools .icon-btn { width: var(--y-control-sm); height: var(--y-control-sm); }
+.link { background: none; border: 0; padding: 0; color: var(--y-forest); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; font: inherit; }
 .input { width: 100%; height: var(--y-control); padding: 0 12px; border: 1.5px solid var(--y-rule); border-radius: var(--y-r-control); background: var(--y-field); color: var(--y-ink); font: var(--y-w) 15px/1.4 var(--y-font); }
 textarea.input { height: auto; min-height: 44px; padding: 8px 12px; resize: vertical; }
-.input.sm { height: 32px; font-size: 13.5px; padding: 0 8px; }
+.input.sm { height: var(--y-control-sm); font-size: 13.5px; padding: 0 10px; }
+/* Selects (handbook 13 "Inputs, selects and the filter bar"): no browser arrow, the forest chevron inside the box;
+   a select set to anything but its "all" value gets a forest border and the bolder weight (.set). */
+select.input { appearance: none; -webkit-appearance: none; padding-right: 38px; cursor: pointer;
+  background: var(--y-field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5' fill='none' stroke='%231c300b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 16px center / 12px 8px; }
+select.input.sm { padding-right: 32px; background-position: right 12px center; }
+select.input.set { border-color: var(--y-forest); font-weight: 600; }
+:root[data-theme=dark] select.input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5' fill='none' stroke='%23DAFF6B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+/* Filter bar (model: Ad Campaigns): chip groups with an uppercase label, selects, a spacer, Clear filters, the count. */
+.fbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; margin: 8px 0 20px; }
+.fbar .fgroup { display: grid; gap: 6px; }
+.fbar .flabel { font: 700 12px/1.3 var(--y-font); letter-spacing: .1em; text-transform: uppercase; color: var(--y-moss-text, var(--y-moss)); }
+.fbar .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fchip { display: inline-flex; align-items: center; height: var(--y-control); padding: 0 16px; border-radius: 999px; border: 1.5px solid var(--y-rule); background: var(--y-surface); color: var(--y-head); font: var(--y-w) 14.5px/1 var(--y-font); cursor: pointer; white-space: nowrap; }
+.fchip:hover { border-color: var(--y-head); background: var(--y-mist); }
+.fchip[aria-pressed=true] { background: var(--y-forest); border-color: var(--y-forest); color: var(--y-offwhite); }
+.fbar select.input { width: auto; min-width: 220px; }
+.fbar .fspacer { flex: 1 1 auto; }
+.fbar .fcount { color: var(--y-sub); font-size: 14px; align-self: center; }
+.fbar .link { align-self: center; text-underline-offset: 4px; }
+@media (max-width: 720px) { .fbar select.input { flex: 1 1 140px; min-width: 0; } .fbar .fspacer { display: none; } }
+.tbl-wrap:focus-visible { outline: 3px solid var(--y-forest); outline-offset: 2px; }
 textarea.input.sm { height: auto; min-height: 32px; padding: 6px 8px; }
 .input:focus-visible, .btn:focus-visible, .icon-btn:focus-visible, a:focus-visible, button:focus-visible, [tabindex]:focus-visible { outline: none; box-shadow: 0 0 0 3px light-dark(rgb(218 255 107 / .9), rgb(218 255 107 / .45)); border-color: var(--y-head); }
 .field { display: grid; gap: 6px; margin: 10px 0; }
@@ -244,7 +266,7 @@ html.dragging, html.dragging * { cursor: grabbing !important; user-select: none;
 .page.wide { max-width: 1400px; }
 .filterbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
 .filterbar .field { min-width: 220px; }
-.kpis { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin: 16px 0; }
+.kpis { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 10px; margin: 16px 0; }
 .kpis li { display: grid; gap: 2px; padding: 14px; border-radius: var(--y-r-card); background: var(--y-surface); border: 1px solid var(--y-hair); }
 .kpis strong { font: var(--y-w) 28px/1 var(--y-font-display); color: var(--y-head); }
 .kpis span { font-size: 12.5px; color: var(--y-sub); }

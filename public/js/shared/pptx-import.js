@@ -119,9 +119,7 @@ export async function importPptx(bytes, { idPrefix = '' } = {}) {
   for (const s of slides) s.source = s.id;
 
   const deck = { v: 1, size, fonts: [], palette: [], fields: [], slides, media };
-  detectFields(deck);
-  deck.fonts = fontsOf(deck);
-  deck.palette = paletteOf(deck, scheme);
+  finishDeck(deck, scheme);
   return { deck, mediaBytes };
 }
 
@@ -545,7 +543,22 @@ export function elText(el) {
   if (el.type === 'table') return el.rows.flatMap((r) => r.cells.map((c) => (c.text ? elText(c) : ''))).join(' ');
   return '';
 }
-function slideName(elements) {
+/**
+ * The deck-level passes, shared by every importer (PowerPoint here; PDFs via scripts/pdf-template): slide names,
+ * rep-only slides, the areas to customise, the fonts used and the palette.
+ */
+export function finishDeck(deck, scheme = {}) {
+  for (const s of deck.slides) {
+    if (!s.name) s.name = slideName(s.elements) || 'Slide';
+    if (s.internal == null) s.internal = /DELETE BEFORE PRESENTING|DO NOT PRESENT|INTERNAL REP GUIDE|\bINTERNAL ONLY\b/i.test(s.elements.map(elText).join(' '));
+    if (!s.source) s.source = s.id;
+  }
+  detectFields(deck);
+  deck.fonts = fontsOf(deck);
+  deck.palette = paletteOf(deck, scheme);
+  return deck;
+}
+export function slideName(elements) {
   let best = null;
   for (const el of elements) {
     if (!el.text || el.y > 300) continue;
@@ -606,7 +619,7 @@ export function detectFields(deck) {
     if (slide.internal) continue;
     for (let i = 0; i < slide.elements.length; i++) {
       const el = slide.elements[i];
-      const all = elText(el);
+      const all = elText(el).replace(/\s*\n\s*/g, ' ');
       // Photo slots
       const photo = all.match(/INSERT\s+XX\s+photo:?\s*([^\n]*)/i) || all.match(/^\s*(?:INSERT|ADD)\s+(?:a\s+)?(photo|image|logo)\b[:\s]*([^\n]*)/i);
       if (photo && el.type === 'shape' || photo && el.type === 'text') {
@@ -621,7 +634,8 @@ export function detectFields(deck) {
       if (el.text) texts.push(el.text);
       if (el.type === 'table') el.rows.forEach((r) => r.cells.forEach((c) => c.text && texts.push(c.text)));
       const heading = headingAbove(slide.elements, el);
-      for (const text of texts) splitFieldRuns(text, slide, addField, heading);
+      const above = numberedAbove(slide.elements, el);
+      for (const text of texts) splitFieldRuns(text, slide, addField, heading, above);
     }
   }
   deck.fields = [...fields.values()];
@@ -629,14 +643,14 @@ export function detectFields(deck) {
 }
 
 const FIELD_RE = /\[([^\]\n]{1,80})\]|INSERT\s+XX\s*:\s*([^\n]+)|\b(X{4,})\b/g;
-function splitFieldRuns(text, slide, addField, heading) {
+function splitFieldRuns(text, slide, addField, heading, above = null) {
   const texts = text.paras.map((p) => p.runs.map((r) => r.t || '').join(''));
   const NUM = /\[([^\]\n]*?\b(\d+))\]/;
   text.paras.forEach((para, pi) => {
     const paraText = texts[pi];
     // A numbered token on the same line or the line before ("[Middle School Name 2]") names the others
     // ("[City/Region]" → that school's city).
-    const numbered = paraText.match(NUM) || (pi > 0 ? texts[pi - 1].match(NUM) : null);
+    const numbered = paraText.match(NUM) || (pi > 0 ? texts[pi - 1].match(NUM) : null) || (pi === 0 ? above : null);
     const matches = [];
     let m;
     FIELD_RE.lastIndex = 0;
@@ -681,6 +695,19 @@ function splitFieldRuns(text, slide, addField, heading) {
     para.runs = out.filter((r) => r.br || r.t !== '');
     if (!para.runs.length) para.runs = [{ t: '', size: 12 }];
   });
+}
+/** A numbered placeholder ("[Middle School Name 2]") in the box just above this one (PDF decks put each line in its own box). */
+function numberedAbove(elements, el) {
+  let best = null;
+  for (const o of elements) {
+    if (o === el || !o.text) continue;
+    const m = elText(o).match(/\[([^\]\n]*?\b(\d+))\]/);
+    if (!m) continue;
+    const gap = el.y - (o.y + o.h);
+    if (gap < -2 || gap > 12 || Math.abs(o.x - el.x) > 6) continue;
+    if (!best || o.y > best.o.y) best = { o, m };
+  }
+  return best ? best.m : null;
 }
 /** The nearest short text above an element that overlaps it horizontally (a card's heading). */
 function headingAbove(elements, el) {

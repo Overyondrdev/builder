@@ -13,6 +13,7 @@ const body = async (request) => (await readJson(request)) || {};
 // ---- templates
 route('GET', '/templates', async ({ env, user }) => ({ templates: await D.listTemplates(env, user) }));
 route('POST', '/templates', async ({ request, env, user }) => D.createTemplate(env, user, await body(request)));
+route('POST', '/templates/source', async ({ request, env, user, url }) => D.uploadTemplateSource(env, user, request, url));
 route('GET', '/templates/:id', async ({ env, user, params }) => D.getTemplate(env, user, params.id));
 route('PUT', '/templates/:id', async ({ request, env, user, params }) => D.updateTemplate(env, user, params.id, await body(request)));
 route('POST', '/templates/:id/status', async ({ request, env, user, params }) => D.setTemplateStatus(env, user, params.id, (await body(request)).status));

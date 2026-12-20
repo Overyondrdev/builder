@@ -10,7 +10,7 @@ import { sleep } from './util.js';
 
 // Bump SCHEMA_VERSION whenever SCHEMA or ADDED_COLUMNS change, and record the new fingerprint in
 // test/schema-fingerprint.json (test/schema.test.js tells you the value). It only ever goes up.
-export const SCHEMA_VERSION = 1; // 1: first schema (20 Dec 2026)
+export const SCHEMA_VERSION = 2; // 1: first schema (20 Dec 2026); 2: templates made from an uploaded PDF (source_key, conversion)
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -159,7 +159,11 @@ export const SCHEMA = [
 ];
 
 // New nullable columns on existing tables: [table, column, type]. Additive only.
-export const ADDED_COLUMNS = [];
+export const ADDED_COLUMNS = [
+  // A template uploaded as a PDF waits for conversion into editable slides (conversion 'pending' → 'done').
+  ['templates', 'source_key', 'TEXT'],
+  ['templates', 'conversion', 'TEXT'],
+];
 
 async function addMissingColumns(db) {
   if (!ADDED_COLUMNS.length) return;
