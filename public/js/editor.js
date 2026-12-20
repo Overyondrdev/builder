@@ -398,6 +398,7 @@ class Editor {
 
   key(e) {
     if (this.editing) return; // the text editor handles its own keys
+    if (e.target.closest?.('dialog, .fp')) return; // nor do keys typed in a dialog
     const tag = (e.target.tagName || '').toLowerCase();
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable;
     const mod = e.metaKey || e.ctrlKey;
@@ -1082,21 +1083,100 @@ class Editor {
   // ------------------------------------------------------------------ share, present, export, more
   async shareDialog() {
     const { dlg } = openDialog(html`<div class="dlg"><header class="dlg-head"><h2 id="sh-h">Share “${this.meta.title}”</h2>${closeX}</header>
-      <form class="share-add" data-share-form><label class="field grow"><span>Yondr colleague</span><input class="input" data-people name="email" placeholder="Name or email" autocomplete="off" required /></label>
-        <label class="field"><span>Can</span><select class="input" name="role"><option value="edit">Edit</option><option value="view">View</option></select></label>
-        <button class="btn primary">Share</button></form>
-      <p class="muted sm">People you share with sign in with their Yondr account. Viewers can present it or make their own copy.</p>
+      <form class="share-add" data-share-form autocomplete="off">
+        <label class="sr-only" for="sh-q">Add Yondr colleagues</label>
+        <div class="sh-box" data-box><span class="sh-chips" data-chips></span><input class="sh-q" id="sh-q" data-q placeholder="Add people by name or email" role="combobox" aria-expanded="false" aria-controls="sh-sug" aria-autocomplete="list" /></div>
+        <select class="input" name="role" aria-label="What they can do"><option value="edit">Can edit</option><option value="view">Can view</option></select>
+        <button class="btn primary" data-send>Share</button>
+        <ul class="sh-sug" id="sh-sug" role="listbox" data-sug hidden></ul>
+      </form>
+      <p class="muted sm">Add as many people as you like, then Share. They sign in with their Yondr account; viewers can present it or make their own copy.</p>
+      <p class="sh-msg" data-msg role="status" aria-live="polite"></p>
+      <h3 class="h3">People with access</h3>
       <ul class="share-list" data-list></ul></div>`, { labelledBy: 'sh-h' });
     const list = dlg.querySelector('[data-list]');
-    const draw = () => render(list, html`<li>${avatar(this.meta.owner)} <span>${nameOf(this.meta.owner)} <span class="muted sm">owner</span></span></li>${this.shares.map((s) => html`<li>${avatar(s.email)} <span class="grow">${nameOf(s.email)} <span class="muted sm">${s.email}</span></span>
-      <select class="input sm" data-role="${s.email}" aria-label="What ${nameOf(s.email)} can do"><option value="edit" ${s.role === 'edit' ? 'selected' : ''}>Can edit</option><option value="view" ${s.role === 'view' ? 'selected' : ''}>Can view</option></select>
-      <button type="button" class="icon-btn" data-remove="${s.email}" aria-label="Stop sharing with ${nameOf(s.email)}">${ICON.x}</button></li>`)}`);
+    const q = dlg.querySelector('[data-q]');
+    const sug = dlg.querySelector('[data-sug]');
+    const chipsEl = dlg.querySelector('[data-chips]');
+    const domain = '@overyondr.com';
+    const msgEl = dlg.querySelector('[data-msg]');
+    const say = (text, { error = false, undo = null } = {}) => {
+      render(msgEl, html`<span>${text}</span>${undo ? html` <button type="button" class="link sm" data-undo>Undo</button>` : ''}`);
+      msgEl.classList.toggle('err', error);
+      msgEl.querySelector('[data-undo]')?.addEventListener('click', async () => { try { await undo(); draw(); say('Put back.'); } catch (err) { say(err.message, { error: true }); } });
+    };
+    let chips = [];
+    let items = [];
+    let idx = -1;
+    const draw = () => render(list, html`<li><span class="sh-who">${avatar(this.meta.owner)}<span><strong>${nameOf(this.meta.owner)}</strong><span class="muted sm">${this.meta.owner}</span></span></span><span class="muted sm sh-role-fixed">Owner</span><span></span></li>
+      ${this.shares.map((s) => html`<li><span class="sh-who">${avatar(s.email)}<span><strong>${nameOf(s.email)}</strong><span class="muted sm">${s.email}</span></span></span>
+        <select class="input sm" data-role="${s.email}" aria-label="What ${nameOf(s.email)} can do"><option value="edit" ${s.role === 'edit' ? 'selected' : ''}>Can edit</option><option value="view" ${s.role === 'view' ? 'selected' : ''}>Can view</option></select>
+        <button type="button" class="icon-btn" data-remove="${s.email}" aria-label="Remove ${nameOf(s.email)}" title="Remove">${ICON.x}</button></li>`)}`);
+    const drawChips = () => render(chipsEl, html`${chips.map((c) => html`<span class="sh-chip">${c.name || c.email}<button type="button" data-unchip="${c.email}" aria-label="Don’t add ${c.name || c.email}">${ICON.x}</button></span>`)}`);
+    const closeSug = () => { sug.hidden = true; q.setAttribute('aria-expanded', 'false'); items = []; idx = -1; };
+    const addChip = (email, name = '') => {
+      email = String(email || '').trim().toLowerCase();
+      if (!email) return false;
+      if (!email.includes('@')) email += domain;
+      if (!email.endsWith(domain)) { say('Share with a Yondr colleague’s @overyondr.com address.', { error: true }); return false; }
+      if (email === this.meta.owner || this.shares.some((s) => s.email === email) || chips.some((c) => c.email === email)) { q.value = ''; closeSug(); return true; }
+      chips.push({ email, name: name || nameOf(email) });
+      q.value = '';
+      closeSug();
+      drawChips();
+      return true;
+    };
+    const suggest = debounce(async () => {
+      const text = q.value.trim();
+      if (!text || !window.YondrPeople?.search) { closeSug(); return; }
+      try { items = (await window.YondrPeople.search(text)).filter((p) => !chips.some((c) => c.email === p.email) && !this.shares.some((s) => s.email === p.email) && p.email !== this.meta.owner).slice(0, 6); } catch { items = []; }
+      if (q.value.trim() !== text) return;
+      idx = items.length ? 0 : -1;
+      render(sug, html`${items.map((p, i) => html`<li role="option" id="sh-o${i}" data-pick="${i}" aria-selected="${i === idx}"><strong>${p.name}</strong><span class="muted sm">${[p.title, p.email].filter(Boolean).join(' · ')}</span></li>`)}`);
+      sug.hidden = !items.length;
+      q.setAttribute('aria-expanded', String(!!items.length));
+    }, 120);
+    q.addEventListener('input', suggest);
+    q.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' && items.length) { e.preventDefault(); idx = (idx + 1) % items.length; }
+      else if (e.key === 'ArrowUp' && items.length) { e.preventDefault(); idx = (idx - 1 + items.length) % items.length; }
+      else if (e.key === 'Enter' || e.key === ',' || e.key === ';') {
+        if (!q.value.trim() && e.key === 'Enter') return; // an empty field: Enter shares
+        e.preventDefault();
+        if (idx >= 0 && items[idx]) addChip(items[idx].email, items[idx].name); else addChip(q.value);
+        return;
+      } else if (e.key === 'Backspace' && !q.value && chips.length) { chips.pop(); drawChips(); return; }
+      else if (e.key === 'Escape' && !sug.hidden) { e.preventDefault(); e.stopPropagation(); closeSug(); return; }
+      else return;
+      sug.querySelectorAll('[data-pick]').forEach((li, i) => li.setAttribute('aria-selected', String(i === idx)));
+      q.setAttribute('aria-activedescendant', idx >= 0 ? `sh-o${idx}` : '');
+    });
+    sug.addEventListener('mousedown', (e) => { const li = e.target.closest('[data-pick]'); if (li) { e.preventDefault(); const p = items[Number(li.dataset.pick)]; if (p) addChip(p.email, p.name); q.focus(); } });
+    chipsEl.addEventListener('click', (e) => { const b = e.target.closest('[data-unchip]'); if (b) { chips = chips.filter((c) => c.email !== b.dataset.unchip); drawChips(); q.focus(); } });
+    dlg.querySelector('[data-box]').addEventListener('click', (e) => { if (!e.target.closest('button')) q.focus(); });
     draw();
-    if (window.YondrPeople && window.YondrPeople.attach) try { window.YondrPeople.attach(dlg); } catch { /* picker optional */ }
-    const send = async (email, role) => { try { const r = await api(`decks/${this.id}/shares`, { method: 'PUT', body: { email, role } }); this.shares = r.shares; draw(); } catch (e) { showError(e); } };
-    dlg.querySelector('[data-share-form]').addEventListener('submit', async (e) => { e.preventDefault(); const f = e.target; const email = (f.email.dataset.email || f.email.value).trim(); await send(email, f.role.value); f.email.value = ''; toast(`Shared with ${nameOf(email)}.`); });
-    list.addEventListener('change', (e) => { if (e.target.dataset.role) send(e.target.dataset.role, e.target.value); });
-    list.addEventListener('click', (e) => { const b = e.target.closest('[data-remove]'); if (b) send(b.dataset.remove, null); });
+    const put = async (email, role) => { const r = await api(`decks/${this.id}/shares`, { method: 'PUT', body: { email, role } }); this.shares = r.shares; };
+    dlg.querySelector('[data-share-form]').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (q.value.trim() && !addChip(q.value)) return;
+      if (!chips.length) { q.focus(); say('Add at least one person first.', { error: true }); return; }
+      const role = e.target.role.value;
+      const btn = dlg.querySelector('[data-send]');
+      btn.disabled = true;
+      const done = [];
+      try { for (const c of [...chips]) { await put(c.email, role); done.push(c); chips = chips.filter((x) => x.email !== c.email); } }
+      catch (err) { say(err.message, { error: true }); }
+      finally { btn.disabled = false; drawChips(); draw(); }
+      if (done.length && !chips.length) say(done.length === 1 ? `Shared with ${done[0].name}.` : `Shared with ${done.length} people.`);
+    });
+    list.addEventListener('change', async (e) => { if (e.target.dataset.role) { try { await put(e.target.dataset.role, e.target.value); draw(); say(`${nameOf(e.target.dataset.role)} can ${e.target.value} now.`); } catch (err) { say(err.message, { error: true }); } } });
+    list.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-remove]');
+      if (!b) return;
+      const email = b.dataset.remove;
+      const role = this.shares.find((s) => s.email === email)?.role || 'view';
+      try { await put(email, null); draw(); say(`Removed ${nameOf(email)}.`, { undo: () => put(email, role) }); } catch (err) { say(err.message, { error: true }); }
+    });
   }
   async gateCheck(kind, format) {
     if (this.isDirty()) await this.save();
