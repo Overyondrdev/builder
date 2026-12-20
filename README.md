@@ -71,6 +71,27 @@ Owner, 20 Dec 2026: people fill in the details simply, skip slides they won't us
   exporting, slides still missing details are listed with **Fill in** or **Leave out**; nothing goes out with a
   placeholder (the Worker's gate returns which shown slides need each detail).
 
+## Blank slides, the deck's styles and Brand check
+
+Owner, 20 Dec 2026: blank off-white and off-black slides with an eyebrow and a headline; fonts and colours set by the
+style; add the elements the other slides use; a **Brand check** that corrects a slide to the branding in place.
+
+- **The brand kit** (`public/js/shared/brand.js`, `brandKit`) is worked out from the template: the off-white and
+  off-black backgrounds (lightest and darkest palette colours), the text styles the slides use (clustered by face,
+  weight, size and capitals, and named Display, Headline, Sub-headline, Body, Label, Big figure, Source note) with the
+  colour each uses on light and on dark slides, the type scale, the weights per face, the margins and where headlines
+  sit, and the template's copyright line.
+- **Add slide → Start blank** makes an off-white or off-black slide (`blank: 'light' | 'dark'`, a plain colour; the
+  Worker keeps only that) with the copyright line, the top rule and the Yondr wordmark (`YONDR_PATH`, a vector copy of
+  `public/brand/yondr-*.svg`), an eyebrow and a headline. A blank slide is the person's own: text boxes, the deck's
+  text styles (**From the other slides**, coloured for the background), pictures, tables and charts can be added,
+  moved and resized. The furniture is locked.
+- **Brand check** (toolbar and the slide panel; `brandCheck`) changes only what a person added: faces to the brand type,
+  sizes to the deck's scale, weights to the template's, colours to brand colours that read well on the background
+  (4.5:1, 3:1 for large text), charts to brand colours and type, everything inside the margins and left edges on the
+  margin, overlaps moved apart, and missing furniture put back on blank slides. It says what it fixed, with Undo.
+- A slide that isn't from the template can't use the template's artwork as its background (the Worker drops it).
+
 ## Templates from a PDF
 
 A PDF has no text boxes, so it can't be converted in the browser like a PowerPoint. An owner or template manager
