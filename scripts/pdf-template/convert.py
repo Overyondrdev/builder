@@ -90,9 +90,17 @@ def size_of(line):
     return max(sizes) if sizes else 0
 
 
-def convert(pdf, out):
+def convert(pdf, out, fonts_dir=None):
     out.mkdir(parents=True, exist_ok=True)
     doc = pymupdf.open(pdf)
+    import raster
+    if raster.is_raster(doc):
+        if not fonts_dir:
+            raise SystemExit('This PDF is pictures with an invisible text layer: pass --fonts <folder with the brand .ttf files> to measure the text.')
+        deck = raster.convert_raster(doc, out, fonts_dir)
+        (out / 'raw.json').write_text(json.dumps(deck))
+        print(f'{len(deck["slides"])} slides (pictures + text layer), {sum(len(s["elements"]) for s in deck["slides"])} text boxes → {out}')
+        return
     slides = []
     media = {}
     for n, page in enumerate(doc):
@@ -241,4 +249,7 @@ def line_dir(line):
 
 
 if __name__ == '__main__':
-    convert(sys.argv[1], Path(sys.argv[2]))
+    sys.path.insert(0, str(Path(__file__).parent))
+    args = sys.argv[1:]
+    fonts = args[args.index('--fonts') + 1] if '--fonts' in args else None
+    convert(args[0], Path(args[1]), fonts)

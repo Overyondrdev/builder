@@ -63,6 +63,13 @@ dependency of the app):
    without its text, one locked 1920 px picture; highlights drawn behind placeholders are removed) plus **editable text
    boxes** where the PDF had its text (font, size, weight, colour, position; lines that belong together become one
    wrapping paragraph; columns stay separate boxes; bullets stay separate lines; footers locked).
+   **Picture PDFs** (each page one image with an invisible OCR text layer, as design tools export them; detected by
+   their "Glyphless" fonts) go through `raster.py`, which needs `--fonts <dir>` holding the brand fonts as `.ttf` to
+   measure with (a local copy only, deleted afterwards; never committed). Text comes from the OCR layer; the face is
+   Exposure for headings and Milling for body; weight is chosen by matching the ink on the page, size by matching the
+   line's width, capitals by letter-spacing and ink profile; colours are sampled and snapped to the deck's palette.
+   Each line is painted out of the picture with the colour around it (placeholder highlights too, including where they
+   wrap), so the picture becomes the design layer.
 2. `node scripts/pdf-template/finish.mjs out/`: slide names, rep-only slides, the areas to customise, fonts, palette.
 3. Upload the pictures and `deck.json` to the pending template (owner's go-ahead for the production write), then the
    template manager reviews it on its page and publishes. PDFs have no speaker notes; add them in a deck or ask for
