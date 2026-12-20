@@ -446,3 +446,24 @@ body.is-present .pr-choose, body.is-present .page { background: var(--y-bg); min
 .me-card > .y-av { --y-av: 48px; font-size: 17px; flex: none; }
 .me-card .grow { min-width: 0; flex: 1 1 200px; overflow-wrap: anywhere; }
 .me-card p { margin: 2px 0 0; }
+
+/* The right panel folds to a strip of icons; its panels then float over the slide (owner, 20 Dec 2026) */
+.ed-body { position: relative; }
+.ed-body.pmin { grid-template-columns: 168px minmax(0, 1fr) 52px; }
+.ed-prail { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0; border-left: 1px solid var(--y-hair); background: var(--y-surface); }
+.ed-prail[hidden] { display: none; }
+.ed-prail .sep { width: 24px; height: 1px; background: var(--y-hair); margin: 2px 0; }
+.ed-prail .icon-btn { position: relative; }
+.ed-prail .icon-btn[aria-pressed="true"] { background: var(--y-tint-lichen, #eef7d0); border-color: var(--y-moss); }
+.ed-prail .icon-btn:disabled { opacity: .35; cursor: default; }
+.ed-prail .dot { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: #E0A800; box-shadow: 0 0 0 2px var(--y-surface); }
+.ed-panel[hidden] { display: none; }
+.ed-panel.fly { position: absolute; top: 0; right: 52px; bottom: 0; width: min(340px, calc(100% - 52px)); z-index: 25; box-shadow: var(--y-lift); }
+.pn-fold { flex: none; }
+.pn-head .pn-fold + h2 { flex: 1; }
+/* Zoom */
+.zoom { display: inline-flex; align-items: center; gap: 2px; margin-left: 8px; }
+.zoom-v { min-width: 84px; justify-content: center; font-variant-numeric: tabular-nums; }
+.ed-stage-wrap.zoomed { place-items: start; overflow: auto; }
+.ed-stage-wrap.zoomed .ed-stage { margin: 0 auto; }
+@media (max-width: 1100px) { .ed-prail { display: none !important; } .zoom-v { min-width: 0; } }

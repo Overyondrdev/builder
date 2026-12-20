@@ -15,6 +15,8 @@ const SNAP = 5; // pt
 const uid = (p) => p + Math.random().toString(36).slice(2, 9);
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/** A per-browser preference (folded panel); never required to work. */
+function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { /* private mode */ } return null; }
 
 export async function renderEditor(main, id) {
   document.documentElement.setAttribute('data-sidebar', 'rail');
@@ -51,6 +53,9 @@ class Editor {
     this.saving = null;
     this.timers = [];
     this.tpl = null;
+    this.panelMin = store('builder.panelMin') === '1'; // the right panel folded to a strip of icons
+    this.flyout = false; // while folded: the panel shown floating over the slide
+    this.zoom = 'fit'; // 'fit' or a zoom level (1 = actual size: 1 pt = 4/3 px)
   }
 
   // ------------------------------------------------------------------ lifecycle
@@ -137,12 +142,21 @@ class Editor {
             <button type="button" class="btn sm ghost" data-insert="table">${ICON.table}<span>Table</span></button>
             <button type="button" class="btn sm ghost" data-insert="chart">${ICON.chart}<span>Chart</span></button>
             <span class="sep"></span><button type="button" class="btn sm" data-brand-check title="Correct this slide to the deck’s brand: type, sizes, colours and spacing">${ICON.spark}<span>Brand check</span></button>
-            <span class="grow"></span><span class="muted sm" data-slide-note></span></div>`}
+            <span class="grow"></span><span class="muted sm" data-slide-note></span>
+            <span class="zoom" role="group" aria-label="Zoom"><button type="button" class="icon-btn" data-zoom="-1" aria-label="Zoom out" title="Zoom out (Ctrl −)">${ICON.minus}</button><button type="button" class="btn sm ghost zoom-v" data-zoom="fit" title="Fit the slide to the window (Ctrl 0)" aria-label="Zoom level; click to fit the window">Fit</button><button type="button" class="icon-btn" data-zoom="1" aria-label="Zoom in" title="Zoom in (Ctrl +)">${ICON.plus}</button></span></div>`}
           <div class="ed-stage-wrap" data-wrap><div class="ed-stage" data-stage><div class="ed-svg" data-svg></div><div class="ed-ov" data-ov></div><div class="ed-guides" data-guides></div></div></div>
           <div class="ed-notes"><label for="notes" class="sm"><strong>Speaker notes</strong> <span class="muted">· only you see these when presenting; they export with the deck</span></label>
             <textarea id="notes" class="input" data-notes rows="3" ${this.readOnly ? 'readonly' : ''}></textarea></div>
         </section>
         <aside class="ed-panel" data-panel aria-label="Panel"></aside>
+        <nav class="ed-prail" data-prail aria-label="Panel (folded)">
+          <button type="button" class="icon-btn" data-unfold aria-label="Show the panel" title="Show the panel">${ICON.panelOut}</button>
+          <span class="sep"></span>
+          <button type="button" class="icon-btn" data-pr="insert" aria-label="Add to this slide" title="Add to this slide">${ICON.plus}</button>
+          <button type="button" class="icon-btn" data-pr="customize" aria-label="Details" title="Details">${ICON.fields}<span class="dot" data-pr-miss hidden></span></button>
+          <button type="button" class="icon-btn" data-pr="voice" aria-label="Brand voice" title="Brand voice">${ICON.voice}<span class="dot" data-pr-voice hidden></span></button>
+          <button type="button" class="icon-btn" data-pr="item" aria-label="Selected item" title="Selected item" disabled>${ICON.text}</button>
+        </nav>
       </div>
     </div>`);
     const $m = (s) => this.main.querySelector(s);
@@ -154,9 +168,54 @@ class Editor {
     this.$panel = $m('[data-panel]');
     this.$notes = $m('[data-notes]');
     this.$status = $m('[data-status]');
+    this.$body = $m('.ed-body');
+    this.$prail = $m('[data-prail]');
+    this.applyFold();
     this.wire();
   }
 
+  // ------------------------------------------------------------------ panel folding and zoom
+  applyFold() {
+    if (!this.$body) return;
+    this.$body.classList.toggle('pmin', this.panelMin);
+    this.$panel.classList.toggle('fly', this.panelMin && this.flyout);
+    this.$panel.hidden = this.panelMin && !this.flyout;
+    this.$prail.hidden = !this.panelMin;
+    this.$prail.querySelectorAll('[data-pr]').forEach((b) => b.setAttribute('aria-pressed', String(this.flyout && b.dataset.pr === this.panel)));
+    const item = this.$prail.querySelector('[data-pr="item"]');
+    if (item) item.disabled = !this.sel;
+  }
+  setFold(min) {
+    this.panelMin = min;
+    this.flyout = false;
+    store('builder.panelMin', min ? '1' : '0');
+    this.applyFold();
+    this.drawStage();
+    if (!min) this.drawPanel();
+  }
+  openFlyout(key) {
+    if (this.flyout && this.panel === key) { this.flyout = false; this.applyFold(); return; }
+    this.panel = key;
+    this.flyout = true;
+    this.drawPanel();
+    this.applyFold();
+    this.$panel.querySelector('button, input, select, textarea')?.focus({ preventScroll: true });
+  }
+  setZoom(z) {
+    const wrap = this.main.querySelector('[data-wrap]');
+    const cx = wrap.scrollWidth ? (wrap.scrollLeft + wrap.clientWidth / 2) / wrap.scrollWidth : 0.5;
+    const cy = wrap.scrollHeight ? (wrap.scrollTop + wrap.clientHeight / 2) / wrap.scrollHeight : 0.5;
+    this.zoom = z === 'fit' ? 'fit' : Math.max(0.25, Math.min(4, z));
+    if (this.editing) this.finishText();
+    this.drawStage();
+    if (this.zoom !== 'fit') { wrap.scrollLeft = cx * wrap.scrollWidth - wrap.clientWidth / 2; wrap.scrollTop = cy * wrap.scrollHeight - wrap.clientHeight / 2; }
+  }
+  zoomStep(dir) {
+    const steps = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2, 3, 4];
+    const cur = this.zoom === 'fit' ? this.fitLevel || 1 : this.zoom;
+    const next = dir > 0 ? steps.find((v) => v > cur + 0.01) : [...steps].reverse().find((v) => v < cur - 0.01);
+    this.setZoom(next ?? cur);
+  }
   drawAll() { this.drawRail(); this.drawStage(); this.drawNotes(); this.drawPanel(); this.drawBadges(); this.drawPeople(); }
 
   // ------------------------------------------------------------------ rail
@@ -189,7 +248,12 @@ class Editor {
     if (!s) return;
     const wrap = this.main.querySelector('[data-wrap]');
     const ar = this.deck.size.w / this.deck.size.h;
-    const w = Math.max(200, Math.min(wrap.clientWidth - 24, (wrap.clientHeight - 24) * ar));
+    const fitW = Math.max(200, Math.min(wrap.clientWidth - 24, (wrap.clientHeight - 24) * ar));
+    this.fitLevel = fitW / (this.deck.size.w * (4 / 3));
+    const w = this.zoom === 'fit' ? fitW : this.deck.size.w * (4 / 3) * this.zoom;
+    wrap.classList.toggle('zoomed', this.zoom !== 'fit' && w > fitW + 1);
+    const zv = this.main.querySelector('.zoom-v');
+    if (zv) { zv.textContent = this.zoom === 'fit' ? `Fit · ${Math.round(this.fitLevel * 100)}%` : `${Math.round(this.zoom * 100)}%`; zv.setAttribute('aria-pressed', String(this.zoom === 'fit')); }
     this.$stage.style.width = `${w}px`;
     this.$stage.style.height = `${w / ar}px`;
     render(this.$svg, slideSvg(s, this.deck, { mediaUrl, values: this.values, markFields: true, idPrefix: 'st', slideNumber: this.slideNumber(this.cur), title: s.name }));
@@ -233,11 +297,13 @@ class Editor {
     const slidesNeeding = new Set([...missing].flatMap((k) => where.get(k) || []));
     const miss = slidesNeeding.size;
     const m = this.main.querySelector('[data-miss]');
+    const pm = this.main.querySelector('[data-pr-miss]'); if (pm) pm.hidden = !miss;
     if (m) { m.textContent = miss ? `${miss} ${miss === 1 ? 'slide' : 'slides'}` : ''; m.title = miss ? `${missing.size} details on ${miss} ${miss === 1 ? 'slide' : 'slides'} to fill` : 'All filled'; m.classList.toggle('warn', miss > 0); }
     this.voice = checkDeck(this.voiceDeck());
     const v = this.main.querySelector('[data-voice-n]');
     const n = this.voice.counts.error + this.voice.counts.warning;
     if (v) { v.textContent = n ? String(n) : ''; v.classList.toggle('warn', n > 0); }
+    const pv = this.main.querySelector('[data-pr-voice]'); if (pv) pv.hidden = !n;
   }
   /**
    * What the brand voice check reads: only wording a person wrote or changed, on slides the audience sees. The
@@ -284,7 +350,16 @@ class Editor {
     } else if (this.panel === 'voice') this.drawVoice();
     else if (this.panel === 'item') this.drawInspector();
     else this.drawInsert();
-    p.querySelector('[data-close]')?.addEventListener('click', () => { this.panel = this.sel ? 'item' : 'insert'; this.drawPanel(); });
+    p.querySelector('[data-close]')?.addEventListener('click', () => { if (this.panelMin) { this.flyout = false; this.applyFold(); return; } this.panel = this.sel ? 'item' : 'insert'; this.drawPanel(); });
+    const head = p.querySelector('.pn-head');
+    if (head && !this.panelMin && window.matchMedia('(min-width: 1101px)').matches) {
+      const fold = document.createElement('button');
+      fold.type = 'button'; fold.className = 'icon-btn pn-fold'; fold.setAttribute('aria-label', 'Fold the panel away to make the slide bigger'); fold.title = 'Fold the panel away';
+      render(fold, html`${ICON.panelIn}`);
+      fold.addEventListener('click', () => this.setFold(true));
+      head.prepend(fold);
+    }
+    this.applyFold();
   }
   refreshForValues = debounce(() => { this.drawStage(); this.redrawThumb(); this.drawBadges(); this.queueSave(); }, 250);
 
@@ -378,6 +453,8 @@ class Editor {
     this.$ov.addEventListener('pointerdown', (e) => this.pointerDown(e));
     this.$ov.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset.hit) { const el = this.el(e.target.dataset.hit); if (el?.text && !this.readOnly) { e.preventDefault(); this.editText(el); } else this.select(e.target.dataset.hit); } });
     this.$panel.addEventListener('input', (e) => this.panelInput(e));
+    let wheelAt = 0;
+    m.querySelector('[data-wrap]').addEventListener('wheel', (e) => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); const t = Date.now(); if (t - wheelAt < 120) return; wheelAt = t; this.zoomStep(e.deltaY < 0 ? 1 : -1); }, { passive: false });
     this.$panel.addEventListener('change', (e) => this.panelInput(e, true));
     // Rail: drag to reorder
     this.$rail.addEventListener('dragstart', (e) => { const li = e.target.closest('[data-i]'); if (!li) return; this.dragFrom = Number(li.dataset.i); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', li.dataset.i); });
@@ -399,7 +476,10 @@ class Editor {
     const d = b.dataset;
     try {
       if (d.go != null) { this.goSlide(Number(d.go)); return; }
-      if (d.panelBtn) { this.panel = this.panel === d.panelBtn ? (this.sel ? 'item' : 'insert') : d.panelBtn; this.drawPanel(); return; }
+      if (d.zoom) { if (d.zoom === 'fit') this.setZoom('fit'); else this.zoomStep(Number(d.zoom)); return; }
+      if ('unfold' in d) { this.setFold(false); return; }
+      if (d.pr) { this.openFlyout(d.pr); return; }
+      if (d.panelBtn) { if (this.panelMin) { this.openFlyout(d.panelBtn); return; } this.panel = this.panel === d.panelBtn ? (this.sel ? 'item' : 'insert') : d.panelBtn; this.drawPanel(); return; }
       if (d.hit) {
         if (this.dragMoved) return;
         const el = this.el(d.hit);
@@ -447,6 +527,10 @@ class Editor {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); if (e.shiftKey) this.redo(); else this.undo(); return; }
     if (mod && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); this.redo(); return; }
+    if (mod && !typing && (e.key === '=' || e.key === '+')) { e.preventDefault(); this.zoomStep(1); return; }
+    if (mod && !typing && e.key === '-') { e.preventDefault(); this.zoomStep(-1); return; }
+    if (mod && !typing && e.key === '0') { e.preventDefault(); this.setZoom('fit'); return; }
+    if (e.key === 'Escape' && this.flyout && !typing) { this.flyout = false; this.applyFold(); return; }
     if (typing || this.readOnly || document.querySelector('dialog[open]')) return;
     if (e.key === 'PageDown' || (e.key === 'ArrowDown' && !this.sel)) { e.preventDefault(); this.goSlide(Math.min(this.deck.slides.length - 1, this.cur + 1)); return; }
     if (e.key === 'PageUp' || (e.key === 'ArrowUp' && !this.sel)) { e.preventDefault(); this.goSlide(Math.max(0, this.cur - 1)); return; }
@@ -1405,7 +1489,7 @@ class Editor {
       dlg.addEventListener('click', async (e) => {
         const b = e.target.closest('button');
         if (!b) return;
-        if (b.dataset.mdFill) { close(); const i = this.deck.slides.findIndex((s) => s.id === b.dataset.mdFill); if (i >= 0) this.goSlide(i); this.panel = 'customize'; this.drawPanel(); resolve(false); return; }
+        if (b.dataset.mdFill) { close(); const i = this.deck.slides.findIndex((s) => s.id === b.dataset.mdFill); if (i >= 0) this.goSlide(i); this.panel = 'customize'; if (this.panelMin) this.flyout = true; this.drawPanel(); resolve(false); return; }
         if (b.dataset.mdOut) { leaveOut([b.dataset.mdOut]); b.closest('li').remove(); if (!dlg.querySelector('[data-sid]')) { close(); resolve(await this.gateCheck(kind, format)); } return; }
         if ('mdAll' in b.dataset) { leaveOut([...dlg.querySelectorAll('[data-sid]')].map((li) => li.dataset.sid)); close(); resolve(await this.gateCheck(kind, format)); return; }
         if ('close' in b.dataset) { close(); resolve(false); }

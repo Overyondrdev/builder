@@ -73,6 +73,14 @@ Owner, 20 Dec 2026: people fill in the details simply, skip slides they won't us
   exporting, slides still missing details are listed with **Fill in** or **Leave out**; nothing goes out with a
   placeholder (the Worker's gate returns which shown slides need each detail).
 
+## Folding the panel and zoom
+
+Owner, 20 Dec 2026: a bigger, more readable slide while working. The right panel folds away (its header's fold button)
+to a strip of icons: Add to slide, Details, Brand voice and the selected item; each opens its panel floating over the
+slide (Escape or the icon again closes it), and the top bar's Details and Brand voice do the same. The choice is kept
+per browser. **Zoom**: −, the level (click it to fit the window) and + in the toolbar; Ctrl/⌘ +, −, 0, and Ctrl/⌘ with
+the wheel over the slide. 100 % is the slide's actual size (1 pt = 4/3 px); zoomed in, the slide scrolls in its area.
+
 ## Blank slides, the deck's styles and Brand check
 
 Owner, 20 Dec 2026: blank off-white and off-black slides with an eyebrow and a headline; fonts and colours set by the
