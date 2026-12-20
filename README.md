@@ -51,6 +51,47 @@ The deck document format is in [docs/MODEL.md](docs/MODEL.md).
   included it once reps record outcomes (won/lost, amount, CRM opportunity ID; `deck_outcomes`). `GET
   /api/insights.csv` gives one row per deck to join with sales data by CRM ID. Events: `events` (`src/events.js`).
 
+## Brand-safe editing and the audience details
+
+Owner, 20 Dec 2026: people fill in the details simply, skip slides they won't use, and can never cover the design.
+
+- **Template content is locked in place.** Every element that comes from the template keeps its position and style;
+  only its words change. The Worker enforces it on every save (`enforceDesign` in `src/model.js`): template elements
+  are restored if moved, restyled or removed, and a new free text box is refused (one saved before this rule is kept).
+  People add pictures, tables and charts, only in open areas (`freeSpot`/`coversTemplate` in the editor), and those
+  move and resize.
+- **Click to type.** Clicking text puts the caret where you clicked; Tab moves to the next text, Escape finishes.
+  Text may use the free space below its box (`textRoom` in `public/js/shared/render.js`), then shrinks to 80 % at most;
+  if it still doesn't fit, the extra lines aren't drawn, the box is flagged "Too long for this space", and presenting
+  and exporting wait until it is shortened. The same renderer draws the editor, presenting and every export.
+- **Details, not a long form.** Starting a deck asks only for the few details used across the deck (`keyFields`: on
+  the first slide or on two slides or more), with **Skip for now**. In the editor, each empty detail is a yellow mark
+  on its slide: click it to fill it right there (it fills every slide that uses it). The **Details** panel lists the
+  slides that still need something, one slide at a time, with **Leave this slide out**. Before presenting or
+  exporting, slides still missing details are listed with **Fill in** or **Leave out**; nothing goes out with a
+  placeholder (the Worker's gate returns which shown slides need each detail).
+
+## Blank slides, the deck's styles and Brand check
+
+Owner, 20 Dec 2026: blank off-white and off-black slides with an eyebrow and a headline; fonts and colours set by the
+style; add the elements the other slides use; a **Brand check** that corrects a slide to the branding in place.
+
+- **The brand kit** (`public/js/shared/brand.js`, `brandKit`) is worked out from the template: the off-white and
+  off-black backgrounds (lightest and darkest palette colours), the text styles the slides use (clustered by face,
+  weight, size and capitals, and named Display, Headline, Sub-headline, Body, Label, Big figure, Source note) with the
+  colour each uses on light and on dark slides, the type scale, the weights per face, the margins and where headlines
+  sit, and the template's copyright line.
+- **Add slide → Start blank** makes an off-white or off-black slide (`blank: 'light' | 'dark'`, a plain colour; the
+  Worker keeps only that) with the copyright line, the top rule and the Yondr wordmark (`YONDR_PATH`, a vector copy of
+  `public/brand/yondr-*.svg`), an eyebrow and a headline. A blank slide is the person's own: text boxes, the deck's
+  text styles (**From the other slides**, coloured for the background), pictures, tables and charts can be added,
+  moved and resized. The furniture is locked.
+- **Brand check** (toolbar and the slide panel; `brandCheck`) changes only what a person added: faces to the brand type,
+  sizes to the deck's scale, weights to the template's, colours to brand colours that read well on the background
+  (4.5:1, 3:1 for large text), charts to brand colours and type, everything inside the margins and left edges on the
+  margin, overlaps moved apart, and missing furniture put back on blank slides. It says what it fixed, with Undo.
+- A slide that isn't from the template can't use the template's artwork as its background (the Worker drops it).
+
 ## Templates from a PDF
 
 A PDF has no text boxes, so it can't be converted in the browser like a PowerPoint. An owner or template manager
@@ -71,7 +112,7 @@ dependency of the app):
    Each line is painted out of the picture with the colour around it (placeholder highlights too, including where they
    wrap), so the picture becomes the design layer.
 2. `node scripts/pdf-template/finish.mjs out/`: slide names, rep-only slides, the areas to customise, fonts, palette.
-3. Upload the pictures and `deck.json` to the pending template (owner's go-ahead for the production write), then the
+3. `node scripts/pdf-template/publish.mjs <templateId> out/ [--env staging | --local]` uploads the pictures and `deck.json` to the pending template (owner's go-ahead for the production write), then the
    template manager reviews it on its page and publishes. PDFs have no speaker notes; add them in a deck or ask for
    them to be copied from a source.
 

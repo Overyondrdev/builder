@@ -1,6 +1,6 @@
 // Start a new deck: pick a template, then fill its customisable areas now (typed, or from a saved profile) or later.
 import { ICON, api, go, html, isAdmin, plural, render, showError, state } from './core.js';
-import { fieldsForm } from './fields-ui.js';
+import { fieldSlides, fieldsForm, keyFields } from './fields-ui.js';
 import { thumbHtml } from './thumbs.js';
 
 export async function renderNewDeck(main) {
@@ -24,19 +24,23 @@ export async function renderNewDeck(main) {
     }
     const [{ template, deck }, { profiles }] = await Promise.all([api(`templates/${tid}`), api('profiles')]);
     state.profiles = profiles;
-    const used = new Set();
-    const visit = (t) => t?.paras?.forEach((p) => p.runs.forEach((r) => r.field && used.add(r.field)));
-    deck.slides.forEach((s) => { if (s.internal || s.skip) return; s.elements.forEach((el) => { visit(el.text); if (el.field) used.add(el.field); el.rows?.forEach((r) => r.cells.forEach((c) => visit(c.text))); }); });
+    const where = fieldSlides(deck);
+    const used = new Set(where.keys());
+    const key = new Set(keyFields(deck));
+    const rest = [...used].filter((k) => !key.has(k));
+    const restSlides = new Set(rest.flatMap((k) => where.get(k)));
     const first = deck.slides.find((s) => !s.internal && !s.skip);
     const page = main.querySelector('.page');
     render(page, html`<p class="eyebrow"><a href="/" data-link>Decks</a> / <a href="/new" data-link>New deck</a></p>
       <h1>${template.name}</h1>
       <div class="new-grid">
         <div>
-          <p class="lede">This template has <strong>${plural(deck.fields.length, 'area')}</strong> to make it about your audience. Fill them now, from a saved profile, or later in the editor. Nothing can be presented or exported until they are all filled.</p>
-          <label class="field"><span>Deck name</span><input class="input" data-title value="${template.name}" maxlength="140" /></label>
+          <h2 class="h2">Who is this deck for?</h2>
+          <p class="lede">${key.size ? html`Just the basics now. They fill every slide that uses them.` : html`This template needs nothing up front.`}</p>
           <form data-fields class="fields-form"></form>
-          <div class="sticky-actions"><button type="button" class="btn primary lg" data-create>${ICON.plus} Create deck</button><a href="/" data-link class="btn ghost">Cancel</a></div>
+          ${rest.length ? html`<p class="muted sm">The ${plural(rest.length, 'other detail')} ${rest.length === 1 ? 'sits' : 'sit'} on ${plural(restSlides.size, 'slide')}. You’ll fill ${rest.length === 1 ? 'it' : 'them'} right on those slides, or leave out slides you won’t use.</p>` : ''}
+          <details class="more-opts"><summary>Deck name</summary><label class="field"><span class="sr-only">Deck name</span><input class="input" data-title value="${template.name}" maxlength="140" /></label></details>
+          <div class="sticky-actions"><button type="button" class="btn primary lg" data-create>Start my deck</button>${key.size ? html`<button type="button" class="btn ghost" data-skip-start>Skip for now</button>` : ''}<a href="/" data-link class="btn ghost">Cancel</a></div>
         </div>
         <aside class="new-preview"><div class="deck-thumb big" data-preview></div><p class="muted sm">Preview of the first slide. Yellow marks an area still to fill.</p></aside>
       </div>`);
@@ -46,7 +50,7 @@ export async function renderNewDeck(main) {
     const preview = page.querySelector('[data-preview]');
     const paint = (values) => { if (first) render(preview, thumbHtml(first, deck, values, { markFields: true })); };
     const form = fieldsForm(page.querySelector('[data-fields]'), {
-      fields: deck.fields, deck, values: {}, profiles, usedKeys: used,
+      fields: deck.fields, deck, values: {}, profiles, usedKeys: used, only: key, showProfiles: key.size > 0 && profiles.length > 0,
       onChange: (values) => {
         paint(values);
         if (!titleTouched) { const who = values.school_district_name || values.school || values.district_name_1; titleEl.value = who ? `${template.name} · ${who}` : template.name; }
@@ -54,12 +58,14 @@ export async function renderNewDeck(main) {
       onProfile: (p) => { form._profile = p.id; },
     });
     paint({});
-    page.querySelector('[data-create]').addEventListener('click', async (e) => {
+    const start = async (e, values) => {
       e.target.disabled = true;
       try {
-        const r = await api('decks', { method: 'POST', body: { template_id: tid, title: titleEl.value, values: form.values(), profile_id: form._profile || null } });
+        const r = await api('decks', { method: 'POST', body: { template_id: tid, title: titleEl.value, values, profile_id: form._profile || null } });
         go(`/decks/${r.id}`, { replace: true });
       } catch (err) { e.target.disabled = false; showError(err); }
-    });
+    };
+    page.querySelector('[data-create]').addEventListener('click', (e) => start(e, form.values()));
+    page.querySelector('[data-skip-start]')?.addEventListener('click', (e) => start(e, {}));
   } catch (e) { showError(e); }
 }

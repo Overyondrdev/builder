@@ -2,9 +2,10 @@
 // edit text in place; locked design stays put), speaker notes, and panels for Customize (audience fields), Brand voice,
 // the selected item, and Insert (text, picture, table, chart). Saves automatically; colleagues' changes arrive by polling.
 import { $, ICON, api, avatar, confirmDialog, debounce, esc, fmtAgo, go, html, loadFonts, mediaUrl, nameOf, openDialog, closeX, promptDialog, render, showError, state, toast, isAdmin } from './core.js';
-import { slideSvg, layoutText, resetMeasure } from './shared/render.js';
+import { slideSvg, layoutText, resetMeasure, textRoom } from './shared/render.js';
 import { checkDeck, applySuggestion } from './shared/voice.js';
-import { fieldsForm, filled } from './fields-ui.js';
+import { brandKit, blankSlide, brandCheck, styledText } from './shared/brand.js';
+import { detailsPanel, fieldSlides, filled } from './fields-ui.js';
 import { pickPicture } from './library-ui.js';
 import { thumbHtml } from './thumbs.js';
 
@@ -56,7 +57,7 @@ class Editor {
   async start() {
     await loadFonts(this.deck);
     resetMeasure();
-    api(`templates/${this.meta.template_id}`).then((r) => { this.tpl = r.deck; this.drawBadges(); if (this.panel === 'voice') this.drawVoice(); }).catch(() => { this.tpl = { slides: [], media: {} }; this.drawBadges(); });
+    api(`templates/${this.meta.template_id}`).then((r) => { this.tpl = r.deck; this.kit = brandKit(r.deck); this.drawStage(); this.drawBadges(); if (this.panel === 'voice') this.drawVoice(); }).catch(() => { this.tpl = { slides: [], media: {} }; this.drawBadges(); });
     api('profiles').then((r) => { state.profiles = r.profiles; if (this.panel === 'customize') this.drawPanel(); }).catch(() => {});
     this.layout();
     this.drawAll();
@@ -80,6 +81,18 @@ class Editor {
 
   slide() { return this.deck.slides[this.cur]; }
   el(id) { return this.slide()?.elements.find((e) => e.id === id); }
+  /** From the template (its place and style are locked; only its words change). */
+  fromTemplate(el, s = this.slide()) {
+    if (el.design || el.role === 'brand') return true; // the wordmark, rule and copyright line stay put
+    if (s.blank) return false; // a blank slide is the person's own
+    const ts = this.tpl?.slides?.find((x) => x.id === (s.source || s.id));
+    return ts ? ts.elements.some((t) => t.id === el.id) : el.type === 'text';
+  }
+  /** What a person added (pictures, tables, charts) can move and resize; template content and text can't. */
+  movable(el) { return !this.readOnly && !this.fromTemplate(el) && (el.type !== 'text' || !!this.slide().blank); }
+  /** The kit for this deck (from its template; the deck itself until the template has loaded). */
+  brand() { return this.kit || (this.kit = brandKit(this.tpl && this.tpl.slides?.length ? this.tpl : this.deck)); }
+  tone(s = this.slide()) { return s.blank || (s.bg?.color && !s.bg?.image && isDark(s.bg.color) ? 'dark' : 'light'); }
   track(kind, extra = {}) { this.events.push({ kind, slide: extra.slide || this.slide()?.source || this.slide()?.id, element: extra.element || null, detail: extra.detail || null }); if (kind === 'open') this.queueSave(); }
   missing() {
     const used = this.usedFields();
@@ -101,7 +114,7 @@ class Editor {
           <span class="ed-status" data-status role="status">${this.readOnly ? (this.meta.trashed_at ? 'In the trash' : 'View only') : 'Saved'}</span></div>
         <div class="ed-people" data-people-here></div>
         <div class="ed-actions">
-          <button type="button" class="btn sm" data-panel-btn="customize">${ICON.fields}<span>Customize</span><span class="badge" data-miss></span></button>
+          <button type="button" class="btn sm" data-panel-btn="customize">${ICON.fields}<span>Details</span><span class="badge" data-miss></span></button>
           <button type="button" class="btn sm" data-panel-btn="voice">${ICON.voice}<span>Brand voice</span><span class="badge" data-voice-n></span></button>
           ${this.role === 'owner' ? html`<button type="button" class="btn sm" data-share>${ICON.share}<span>Share</span></button>` : ''}
           ${this.readOnly ? html`<button type="button" class="btn sm" data-copy>${ICON.copy}<span>Make a copy</span></button>` : ''}
@@ -119,10 +132,11 @@ class Editor {
             <button type="button" class="icon-btn" data-undo aria-label="Undo" title="Undo (Ctrl+Z)">${ICON.undo}</button>
             <button type="button" class="icon-btn" data-redo aria-label="Redo" title="Redo (Ctrl+Shift+Z)">${ICON.redo}</button>
             <span class="sep"></span>
-            <button type="button" class="btn sm ghost" data-insert="text">${ICON.text}<span>Text</span></button>
+            <button type="button" class="btn sm ghost" data-insert="text" data-blank-only hidden>${ICON.text}<span>Text</span></button>
             <button type="button" class="btn sm ghost" data-insert="image">${ICON.image}<span>Picture</span></button>
             <button type="button" class="btn sm ghost" data-insert="table">${ICON.table}<span>Table</span></button>
             <button type="button" class="btn sm ghost" data-insert="chart">${ICON.chart}<span>Chart</span></button>
+            <span class="sep"></span><button type="button" class="btn sm" data-brand-check title="Correct this slide to the deck’s brand: type, sizes, colours and spacing">${ICON.spark}<span>Brand check</span></button>
             <span class="grow"></span><span class="muted sm" data-slide-note></span></div>`}
           <div class="ed-stage-wrap" data-wrap><div class="ed-stage" data-stage><div class="ed-svg" data-svg></div><div class="ed-ov" data-ov></div><div class="ed-guides" data-guides></div></div></div>
           <div class="ed-notes"><label for="notes" class="sm"><strong>Speaker notes</strong> <span class="muted">· only you see these when presenting; they export with the deck</span></label>
@@ -183,6 +197,11 @@ class Editor {
     this.drawOverlay();
     const note = this.main.querySelector('[data-slide-note]');
     if (note) note.textContent = s.internal ? 'Rep-only slide: never presented or exported' : s.skip ? 'Skipped: not presented or exported' : '';
+    this.main.querySelectorAll('[data-blank-only]').forEach((b) => { b.hidden = !s.blank; });
+  }
+  overflows(el, s = this.slide()) {
+    if (!el.text) return false;
+    return layoutText(el.text, el.w, el.h, { values: this.values, room: el.type === 'text' ? textRoom(s, el, this.deck) : 0 }).overflow;
   }
   slideNumber(i) { let n = 0; for (let k = 0; k <= i; k++) { const s = this.deck.slides[k]; if (!s.internal && !s.skip) n++; } return n; }
   drawOverlay() {
@@ -190,15 +209,16 @@ class Editor {
     const W = this.deck.size.w, H = this.deck.size.h;
     const pct = (v, of) => `${(v / of) * 100}%`;
     const boxes = s.elements.map((el) => {
+      if (el.role === 'brand') return ''; // the brand furniture isn't edited
       const editableText = !!(el.text || el.type === 'table') && !this.readOnly;
-      const movable = !el.design && !this.readOnly;
+      const movable = this.movable(el);
       const slot = el.type === 'image' && el.field;
       if (!movable && !editableText && !slot) return '';
       const label = el.text ? (el.text.paras.map((p) => p.runs.map((r) => r.t).join('')).join(' ').slice(0, 60) || 'Text') : el.type === 'image' ? (slot ? 'Photo to add' : 'Picture') : el.type;
-      return html`<div class="hit${movable ? ' movable' : ' locked'}${el.id === this.sel ? ' is-sel' : ''}${slot ? ' slot' : ''}" data-hit="${el.id}" tabindex="${this.readOnly ? -1 : 0}" role="button"
-        aria-label="${el.type === 'image' ? label : `Text: ${label}`}${movable ? '' : ' (design: text only)'}" data-l="${pct(el.x, W)}" data-t="${pct(el.y, H)}" data-w="${pct(el.w, W)}" data-h="${pct(el.h, H)}">
+      return html`<div class="hit${movable ? ' movable' : ' locked'}${el.text ? ' txt' : ''}${el.id === this.sel ? ' is-sel' : ''}${slot ? ' slot' : ''}${el.text && this.overflows(el) ? ' over' : ''}" data-hit="${el.id}" tabindex="${this.readOnly ? -1 : 0}" role="${el.text ? 'textbox' : 'button'}"
+        aria-label="${el.type === 'image' ? label : `Text: ${label}. Press Enter to edit.`}" data-l="${pct(el.x, W)}" data-t="${pct(el.y, H)}" data-w="${pct(el.w, W)}" data-h="${pct(el.h, H)}">
         ${el.id === this.sel && movable ? html`${['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((h) => html`<span class="hd hd-${h}" data-handle="${h}"></span>`)}` : ''}
-        ${el.id === this.sel && !movable && !slot ? html`<span class="lock-tip">${ICON.lock} Part of the design: you can edit its text</span>` : ''}
+        ${el.text && this.overflows(el) ? html`<span class="over-tip">Too long for this space</span>` : ''}
       </div>`;
     });
     render(this.$ov, html`${boxes}`);
@@ -208,9 +228,12 @@ class Editor {
   drawNotes() { this.$notes.value = this.slide()?.notes || ''; }
 
   drawBadges() {
-    const miss = this.missing().length;
+    const missing = new Set(this.missing());
+    const where = fieldSlides(this.deck);
+    const slidesNeeding = new Set([...missing].flatMap((k) => where.get(k) || []));
+    const miss = slidesNeeding.size;
     const m = this.main.querySelector('[data-miss]');
-    if (m) { m.textContent = miss ? String(miss) : ''; m.title = miss ? `${miss} to fill` : 'All filled'; m.classList.toggle('warn', miss > 0); }
+    if (m) { m.textContent = miss ? `${miss} ${miss === 1 ? 'slide' : 'slides'}` : ''; m.title = miss ? `${missing.size} details on ${miss} ${miss === 1 ? 'slide' : 'slides'} to fill` : 'All filled'; m.classList.toggle('warn', miss > 0); }
     this.voice = checkDeck(this.voiceDeck());
     const v = this.main.querySelector('[data-voice-n]');
     const n = this.voice.counts.error + this.voice.counts.warning;
@@ -243,9 +266,12 @@ class Editor {
     this.main.querySelectorAll('[data-panel-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.panelBtn === this.panel)));
     const p = this.$panel;
     if (this.panel === 'customize') {
-      render(p, html`<header class="pn-head"><h2>Customize for your audience</h2>${closeX}</header><p class="muted sm">These areas are marked in the template for you to fill. They’re highlighted on the slides in yellow until filled.</p><div data-fform></div>`);
-      this.form = fieldsForm(p.querySelector('[data-fform]'), {
-        fields: this.deck.fields, deck: this.deck, values: this.values, profiles: state.profiles || [], usedKeys: this.usedFields(), showProfiles: !this.readOnly,
+      render(p, html`<header class="pn-head"><h2>Details</h2>${closeX}</header><p class="muted sm">What the slides you’re using need about your audience. Click a yellow mark on a slide to fill it right there.</p><div data-fform></div>`);
+      this.form = detailsPanel(p.querySelector('[data-fform]'), {
+        deck: this.deck, values: this.values, profiles: state.profiles || [], readOnly: this.readOnly, current: this.cur,
+        onGo: (i) => { if (i !== this.cur) this.goSlide(i); },
+        onSkip: (i) => { this.toggleSkip(i); toast('Left out. Its details aren’t needed now.'); },
+        onUnskip: (i) => this.toggleSkip(i),
         onChange: (values, key) => {
           if (this.readOnly) return;
           this.values = { ...values };
@@ -254,9 +280,7 @@ class Editor {
           this.refreshForValues();
         },
         onProfile: () => this.events.push({ kind: 'profile.use' }),
-        onFocusField: (key) => this.showField(key),
       });
-      if (this.readOnly) p.querySelectorAll('input,textarea,select,button[data-pick],button[data-upload],button[data-clear]').forEach((x) => { x.disabled = true; });
     } else if (this.panel === 'voice') this.drawVoice();
     else if (this.panel === 'item') this.drawInspector();
     else this.drawInsert();
@@ -273,14 +297,17 @@ class Editor {
   drawInsert() {
     render(this.$panel, html`<header class="pn-head"><h2>Add to this slide</h2></header>
       ${this.readOnly ? html`<p class="muted">This deck is view only.</p>` : html`<div class="ins-grid">
-        <button type="button" class="ins" data-insert="text">${ICON.text}<strong>Text</strong><span>A text box in this deck’s type</span></button>
+        ${this.slide()?.blank ? html`<button type="button" class="ins" data-insert="text">${ICON.text}<strong>Text box</strong><span>Body text in the deck’s type</span></button>` : ''}
         <button type="button" class="ins" data-insert="image">${ICON.image}<strong>Picture</strong><span>From the Yondr Asset Library</span></button>
         <button type="button" class="ins" data-insert="table">${ICON.table}<strong>Table</strong><span>Rows and columns in the deck’s style</span></button>
         <button type="button" class="ins" data-insert="chart">${ICON.chart}<strong>Chart</strong><span>Bar, line or pie in brand colours</span></button></div>
+        ${this.slide()?.blank ? html`<h3 class="h3">From the other slides</h3><p class="muted sm">The deck’s own text styles, in the right colours for this background.</p>
+          <ul class="plain style-list">${this.brand().styles.map((st) => html`<li><button type="button" class="style-pick" data-add-style="${st.id}"><span class="sp-name">${st.name}</span><span class="sp-sample" data-font="${st.font}" data-size="${Math.min(26, st.size)}" data-weight="${st.weight}" data-caps="${st.caps ? 1 : 0}">${st.sample || st.name}</span></button></li>`)}</ul>` : ''}
         <h3 class="h3">This slide</h3>
-        <div class="stack"><button type="button" class="btn sm" data-dup-slide>${ICON.copy} Duplicate slide</button>
+        <div class="stack"><button type="button" class="btn sm" data-brand-check>${ICON.spark} Brand check</button><button type="button" class="btn sm" data-dup-slide>${ICON.copy} Duplicate slide</button>
           <button type="button" class="btn sm" data-skip-slide>${this.slide()?.skip ? ICON.eye : ICON.eyeOff} ${this.slide()?.skip ? 'Include this slide' : 'Skip this slide'}</button></div>
-        <p class="muted sm">Click text on the slide to edit it. Content blocks can be moved and resized; the template’s design stays in place so the deck stays on brand.</p>`}`);
+        <p class="muted sm">${this.slide()?.blank ? 'A blank slide in the deck’s look: write the eyebrow and headline, then add what you need. Brand check tidies it to the brand.' : 'Click any text on the slide to change it. The template’s layout stays in place so the deck stays on brand; pictures, tables and charts go in open areas.'}</p>`}`);
+    this.$panel.querySelectorAll('[data-font]').forEach((x) => { x.style.fontFamily = `"${x.dataset.font}"`; x.style.fontSize = `${x.dataset.size}px`; x.style.fontWeight = x.dataset.weight; if (x.dataset.caps === '1') x.style.textTransform = 'uppercase'; });
   }
 
   drawInspector() {
@@ -290,9 +317,16 @@ class Editor {
     const palette = this.deck.palette.slice(0, 10);
     const common = html`<div class="stack">
       ${el.text ? html`<button type="button" class="btn sm" data-edit-text>${ICON.text} Edit text</button>` : ''}
-      ${!el.design ? html`<button type="button" class="btn sm" data-dup-el>${ICON.copy} Duplicate</button><button type="button" class="btn sm" data-front>Bring forward</button><button type="button" class="btn sm" data-back>Send backward</button><button type="button" class="btn sm danger" data-del-el>${ICON.trash} Remove</button>` : html`<p class="muted sm">${ICON.lock} Part of the template’s design. Its text can change; its position and style can’t.</p>`}</div>`;
+      ${this.movable(el) ? html`<button type="button" class="btn sm" data-dup-el>${ICON.copy} Duplicate</button><button type="button" class="btn sm" data-front>Bring forward</button><button type="button" class="btn sm" data-back>Send backward</button><button type="button" class="btn sm danger" data-del-el>${ICON.trash} Remove</button>`
+        : el.type === 'text' && !this.fromTemplate(el) ? html`<button type="button" class="btn sm danger" data-del-el>${ICON.trash} Remove</button>`
+        : html`<p class="muted sm">${ICON.lock} Part of the template. Its words can change; its place and style stay on brand.</p>`}</div>`;
     let body = '';
-    if (el.text) {
+    if (el.text && this.fromTemplate(el)) {
+      const over = this.overflows(el);
+      body = html`<p class="sm">Click the text on the slide and type. <span class="muted">Tab moves to the next text; Escape finishes.</span></p>
+        ${over ? html`<p class="warn-note">${ICON.warn || '!'} Too long for this space. Shorten it so it fits the layout.</p>` : ''}
+        ${this.voiceFor(el)}`;
+    } else if (el.text) {
       const run0 = el.text.paras[0]?.runs[0] || {};
       body = html`<h3 class="h3">Text</h3>
         <div class="row"><span class="sm">Size</span><button type="button" class="icon-btn" data-size="-1" aria-label="Smaller">A−</button><span class="sm" data-size-v>${Math.round(run0.size || 12)} pt</span><button type="button" class="icon-btn" data-size="1" aria-label="Larger">A+</button></div>
@@ -341,7 +375,6 @@ class Editor {
     m.querySelector('[data-title]').addEventListener('input', debounce((e) => { this.meta.title = e.target.value; this.titleDirty = true; this.queueSave(); }, 400));
     this.$notes.addEventListener('input', debounce(() => { const s = this.slide(); if (!s || this.readOnly) return; this.pushUndo(); s.notes = this.$notes.value; this.track('notes.edit'); this.queueSave(); }, 500));
     m.addEventListener('click', (e) => this.click(e));
-    m.addEventListener('dblclick', (e) => { const h = e.target.closest('[data-hit]'); if (h && !this.readOnly) { const el = this.el(h.dataset.hit); if (el?.text) this.editText(el); else if (el?.type === 'table') { this.select(el.id); } } });
     this.$ov.addEventListener('pointerdown', (e) => this.pointerDown(e));
     this.$ov.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset.hit) { const el = this.el(e.target.dataset.hit); if (el?.text && !this.readOnly) { e.preventDefault(); this.editText(el); } else this.select(e.target.dataset.hit); } });
     this.$panel.addEventListener('input', (e) => this.panelInput(e));
@@ -367,8 +400,18 @@ class Editor {
     try {
       if (d.go != null) { this.goSlide(Number(d.go)); return; }
       if (d.panelBtn) { this.panel = this.panel === d.panelBtn ? (this.sel ? 'item' : 'insert') : d.panelBtn; this.drawPanel(); return; }
-      if (d.hit) { if (this.dragMoved) return; const el = this.el(d.hit); if (this.sel === d.hit && el?.text && !this.readOnly) this.editText(el); else this.select(d.hit); return; }
+      if (d.hit) {
+        if (this.dragMoved) return;
+        const el = this.el(d.hit);
+        const fld = this.fieldAt(e.clientX, e.clientY);
+        if (fld && !this.readOnly) { this.fillPopover(fld.key, fld.rect); return; }
+        if (el?.text && !this.readOnly) { this.editText(el, e); return; }
+        this.select(d.hit);
+        return;
+      }
       if (d.insert) { await this.insert(d.insert); return; }
+      if (d.addStyle) { this.insertStyle(d.addStyle); return; }
+      if ('brandCheck' in d) { this.runBrandCheck(); return; }
       if ('undo' in d) return this.undo();
       if ('redo' in d) return this.redo();
       if ('addSlide' in d) return this.addSlideDialog();
@@ -410,15 +453,16 @@ class Editor {
     const el = this.el(this.sel);
     if (!el) return;
     if (e.key === 'Escape') { this.select(null); return; }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && !el.design) { e.preventDefault(); this.removeEl(); return; }
-    if (mod && e.key.toLowerCase() === 'd' && !el.design) { e.preventDefault(); this.duplicateEl(); return; }
-    if (e.key.startsWith('Arrow') && !el.design) {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && this.movable(el)) { e.preventDefault(); this.removeEl(); return; }
+    if (mod && e.key.toLowerCase() === 'd' && this.movable(el)) { e.preventDefault(); this.duplicateEl(); return; }
+    if (e.key.startsWith('Arrow') && this.movable(el)) {
       e.preventDefault();
       const step = e.shiftKey ? 10 : 1;
       this.pushUndo();
       if (e.key === 'ArrowLeft') el.x -= step; if (e.key === 'ArrowRight') el.x += step;
       if (e.key === 'ArrowUp') el.y -= step; if (e.key === 'ArrowDown') el.y += step;
       this.keepInside(el);
+      if (this.coversTemplate(el)) { if (e.key === 'ArrowLeft') el.x += step; if (e.key === 'ArrowRight') el.x -= step; if (e.key === 'ArrowUp') el.y += step; if (e.key === 'ArrowDown') el.y -= step; return; }
       this.track('element.move', { element: el.id });
       this.changed();
     }
@@ -441,8 +485,7 @@ class Editor {
     if (!el) return;
     const handle = e.target.dataset.handle;
     this.dragMoved = false;
-    if (el.design && !handle) return; // click selects (handled in click)
-    if (el.design) return;
+    if (!this.movable(el)) return; // text and template content: click edits (handled in click)
     e.preventDefault();
     if (this.sel !== el.id) this.select(el.id);
     const s = this.scale();
@@ -482,6 +525,7 @@ class Editor {
       this.drawStageFast();
     };
     const up = () => {
+      if (this.dragMoved && this.coversTemplate(el)) { Object.assign(el, start.el); this.drawStage(); toast('Pictures, tables and charts can’t cover the template’s text. Put it in an open area.', { error: true }); }
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       document.documentElement.classList.remove('dragging');
@@ -504,8 +548,9 @@ class Editor {
   }
 
   // ------------------------------------------------------------------ text editing in place
-  editText(el) {
+  editText(el, ev = null) {
     if (this.readOnly || !el.text) return;
+    if (this.editing) this.finishText();
     this.select(el.id);
     const s = this.scale();
     const box = document.createElement('div');
@@ -517,6 +562,8 @@ class Editor {
     const W = this.deck.size.w, H = this.deck.size.h;
     box.style.left = `${(el.x / W) * 100}%`; box.style.top = `${(el.y / H) * 100}%`;
     box.style.width = `${(el.w / W) * 100}%`; box.style.minHeight = `${(el.h / H) * 100}%`;
+    const room = el.type === 'text' ? textRoom(this.slide(), el, this.deck) : 0;
+    if (room) { box.style.maxHeight = `${(room / H) * 100}%`; box.style.overflowY = 'auto'; }
     const [il, it, ir, ib] = el.text.inset || [7.2, 3.6, 7.2, 3.6];
     box.style.padding = `${it * s}px ${ir * s}px ${ib * s}px ${il * s}px`;
     if (el.rot) box.style.transform = `rotate(${el.rot}deg)`;
@@ -551,7 +598,7 @@ class Editor {
           span.className = 'te-field';
           const v = this.values[r.field];
           span.textContent = typeof v === 'string' && v.trim() ? v : r.t;
-          span.title = `${this.deck.fields.find((f) => f.key === r.field)?.label || 'Customisable area'}: fill it in Customize`;
+          span.title = `${this.deck.fields.find((f) => f.key === r.field)?.label || 'Detail'}: click to fill it in`;
         } else span.textContent = r.t;
         div.appendChild(span);
       });
@@ -564,9 +611,9 @@ class Editor {
     // Formatting bar
     const bar = document.createElement('div');
     bar.className = 'te-bar';
-    render(bar, html`<button type="button" data-cmd="bold" aria-label="Bold"><b>B</b></button><button type="button" data-cmd="italic" aria-label="Italic"><i>I</i></button><button type="button" data-cmd="done" class="primary">Done</button>`);
+    render(bar, html`<button type="button" data-cmd="bold" aria-label="Bold" title="Bold (Ctrl+B)"><b>B</b></button><button type="button" data-cmd="italic" aria-label="Italic" title="Italic (Ctrl+I)"><i>I</i></button><span class="te-fit" data-fit role="status"></span><button type="button" data-cmd="done" class="primary">Done</button>`);
     bar.style.left = box.style.left;
-    bar.style.top = `calc(${box.style.top} - 40px)`;
+    if (el.y / H < 0.12) bar.style.top = `calc(${(Math.min(H, el.y + el.h) / H) * 100}% + 8px)`; else bar.style.top = `calc(${box.style.top} - 42px)`;
     this.$stage.appendChild(bar);
     this.editing.bar = bar;
     bar.addEventListener('mousedown', (ev) => ev.preventDefault());
@@ -576,12 +623,26 @@ class Editor {
       if ((ev.metaKey || ev.ctrlKey) && ['b', 'i'].includes(ev.key.toLowerCase())) { ev.preventDefault(); document.execCommand(ev.key.toLowerCase() === 'b' ? 'bold' : 'italic'); }
       ev.stopPropagation();
     });
+    const checkFit = debounce(() => {
+      if (!this.editing) return;
+      const t = { ...this.editing.before, paras: this.parseEditor(box, this.editing.before) };
+      const over = layoutText(t, el.w, el.h, { values: this.values, room: el.type === 'text' ? textRoom(this.slide(), el, this.deck) : 0 }).overflow;
+      box.classList.toggle('over', over);
+      const f = bar.querySelector('[data-fit]');
+      if (f) f.textContent = over ? 'Too long for this space: shorten it' : '';
+    }, 150);
+    box.addEventListener('input', checkFit);
+    box.addEventListener('keydown', (ev) => { if (ev.key === 'Tab') { ev.preventDefault(); const list = this.slide().elements.filter((x) => x.text); const i = list.findIndex((x) => x.id === el.id); const nx = list[(i + (ev.shiftKey ? -1 : 1) + list.length) % list.length]; if (nx && nx.id !== el.id) { this.finishText(); this.editText(nx); } } });
     box.addEventListener('paste', (ev) => { ev.preventDefault(); const t = (ev.clipboardData || window.clipboardData).getData('text/plain'); document.execCommand('insertText', false, t); });
     box.addEventListener('blur', () => setTimeout(() => { if (this.editing && !this.editing.box.contains(document.activeElement)) this.finishText(); }, 120));
-    box.addEventListener('click', (ev) => { const f = ev.target.closest('[data-field]'); if (f) { this.finishText(); this.panel = 'customize'; this.drawPanel(); setTimeout(() => this.$panel.querySelector(`[data-field="${CSS.escape(f.dataset.field)}"]`)?.focus(), 50); } });
+    box.addEventListener('click', (ev) => { const f = ev.target.closest('[data-field]'); if (f) { const r = f.getBoundingClientRect(); this.finishText(); this.fillPopover(f.dataset.field, r); } });
     box.focus();
-    const range = document.createRange(); range.selectNodeContents(box); range.collapse(false);
+    let range = null;
+    if (ev && document.caretRangeFromPoint) range = document.caretRangeFromPoint(ev.clientX, ev.clientY);
+    else if (ev && document.caretPositionFromPoint) { const cp = document.caretPositionFromPoint(ev.clientX, ev.clientY); if (cp) { range = document.createRange(); range.setStart(cp.offsetNode, cp.offset); } }
+    if (!range || !box.contains(range.startContainer) || range.startContainer.parentElement?.closest('[data-field]')) { range = document.createRange(); range.selectNodeContents(box); range.collapse(false); }
     const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    checkFit();
   }
   finishText() {
     const ed = this.editing;
@@ -698,6 +759,112 @@ class Editor {
     s.elements.splice(i, 1); s.elements.splice(j, 0, el);
     this.changed();
   }
+  /** The brand voice notes for one text, with one-click fixes (only wording a person changed is checked). */
+  voiceFor(el) {
+    const v = this.voice || checkDeck(this.voiceDeck());
+    const sid = this.slide().id;
+    const list = v.issues.filter((is) => is.elementId === el.id && is.slideId === sid);
+    const sev = { error: 'Must fix', warning: 'Check', tip: 'Tip' };
+    if (!list.length) return html`<p class="ok sm">${ICON.check} On brand voice.</p>`;
+    return html`<h3 class="h3">Brand voice</h3><ul class="voice-list plain">${list.map((is) => html`<li class="vi vi-${is.severity}"><span class="vi-sev">${sev[is.severity]}</span> <q>${is.match}</q> <span class="sm">${is.message}</span>
+      <div class="row">${(is.suggestions || []).slice(0, 3).map((sug, si) => html`<button type="button" class="btn sm" data-vfix="${v.issues.indexOf(is)}:${si}">Use “${sug}”</button>`)}
+      <button type="button" class="btn sm ghost" data-vai="${v.issues.indexOf(is)}">Suggest a rewrite</button></div></li>`)}</ul>`;
+  }
+  /** The detail (field) marker on the slide under a screen point, if any: { key, rect }. */
+  fieldAt(x, y) {
+    for (const r of this.$svg.querySelectorAll('.fld[data-field]')) {
+      const b = r.getBoundingClientRect();
+      if (x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2) return { key: r.dataset.field, rect: b };
+    }
+    return null;
+  }
+  /** A small box right on the slide to fill one detail; it fills every slide that uses it. */
+  fillPopover(key, rect) {
+    this.closePopover();
+    const f = this.deck.fields.find((x) => x.key === key) || { key, label: key };
+    const where = (fieldSlides(this.deck).get(key) || []).filter((i) => i !== this.cur).map((i) => this.slideNumber(i));
+    const long = f.multiline || /process|lockdown|details|drop-in|description|timeline|insert xx/i.test(f.label);
+    const v = typeof this.values[key] === 'string' ? this.values[key] : '';
+    const pop = document.createElement('div');
+    pop.className = 'fp';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', f.label);
+    render(pop, html`<label class="fp-l" for="fp-in">${f.label}</label>
+      ${long ? html`<textarea class="input" id="fp-in" rows="3" placeholder="${f.sample || ''}">${v}</textarea>` : html`<input class="input" id="fp-in" value="${v}" placeholder="${f.sample || ''}" autocomplete="off" />`}
+      <p class="fp-m">${where.length ? html`Fills ${where.length === 1 ? 'slide' : 'slides'} ${where.join(', ')} too.` : ''}</p>
+      <div class="fp-a"><button type="button" class="link sm" data-fp-skip>Leave this slide out</button><button type="button" class="btn sm primary" data-fp-done>Done</button></div>`);
+    const wrap = this.main.querySelector('[data-wrap]');
+    const wb = wrap.getBoundingClientRect();
+    pop.style.left = `${Math.max(8, Math.min(wb.width - 300, rect.left - wb.left + wrap.scrollLeft))}px`;
+    pop.style.top = `${rect.bottom - wb.top + wrap.scrollTop + 8}px`;
+    wrap.appendChild(pop);
+    this.popover = pop;
+    const input = pop.querySelector('#fp-in');
+    input.focus();
+    input.select();
+    input.addEventListener('input', () => { this.values = { ...this.values, [key]: input.value }; this.dirtyValues = true; this.refreshForValues(); if (this.form) this.form.setValues(this.values); });
+    input.addEventListener('change', () => this.events.push({ kind: 'field.fill', slide: null, element: key }));
+    pop.addEventListener('keydown', (e) => { if (e.key === 'Escape' || (e.key === 'Enter' && !long)) { e.preventDefault(); this.closePopover(); } e.stopPropagation(); });
+    pop.addEventListener('click', (e) => { if (e.target.closest('[data-fp-done]')) this.closePopover(); if (e.target.closest('[data-fp-skip]')) { this.closePopover(); this.toggleSkip(this.cur); toast('Left out. Bring it back from the slide list or Details.'); } });
+    setTimeout(() => { this.onPopOut = (e) => { if (this.popover && !this.popover.contains(e.target)) this.closePopover(); }; document.addEventListener('pointerdown', this.onPopOut); }, 0);
+  }
+  closePopover() {
+    if (!this.popover) return;
+    this.popover.remove();
+    this.popover = null;
+    document.removeEventListener('pointerdown', this.onPopOut);
+    this.drawBadges();
+    if (this.panel === 'customize' && this.form) this.form.redraw();
+  }
+  /** Does an added picture, table or chart cover the template's text or pictures? */
+  coversTemplate(el, at = el) {
+    const s = this.slide();
+    return s.elements.some((o) => o.id !== el.id && (o.text || o.type === 'image' || o.type === 'table') && this.fromTemplate(o, s) && !(o.type === 'shape' && !o.text)
+      && at.x < o.x + o.w - 2 && at.x + at.w > o.x + 2 && at.y < o.y + o.h - 2 && at.y + at.h > o.y + 2);
+  }
+  /** An open area on this slide for something new of w × h (shrinking it if needed), or null. */
+  freeSpot(w, h) {
+    const W = this.deck.size.w, H = this.deck.size.h;
+    const busy = this.slide().elements.filter((o) => !(o.type === 'shape' && !o.text)).map((o) => ({ x: o.x - 6, y: o.y - 6, w: o.w + 12, h: o.h + 12 }));
+    for (const k of [1, 0.8, 0.6, 0.45]) {
+      const ww = w * k, hh = h * k;
+      for (let y = 24; y + hh <= H - 24; y += 8) for (let x = 24; x + ww <= W - 24; x += 8) {
+        if (!busy.some((b) => x < b.x + b.w && x + ww > b.x && y < b.y + b.h && y + hh > b.y)) return { x, y, w: ww, h: hh, k };
+      }
+    }
+    return null;
+  }
+  /** Add text in one of the deck's styles (a blank slide only). */
+  insertStyle(id) {
+    const s = this.slide();
+    if (!s.blank) return;
+    const kit = this.brand();
+    const st = kit.styles.find((x) => x.id === id);
+    if (!st) return;
+    const w = Math.min(kit.margin.right - kit.margin.x, Math.max(140, (st.sample || '').length * st.size * 0.55));
+    const h = st.size * 1.3;
+    const spot = this.freeSpot(w, h);
+    if (!spot) { toast('There’s no open area left on this slide.', { error: true }); return; }
+    const el = styledText(kit, st, this.tone(), { x: spot.x, y: spot.y, w: Math.max(w, spot.w), h }, st.sample || st.name);
+    this.pushUndo();
+    s.elements.push(el);
+    this.track('element.add', { element: el.id, detail: { type: 'text', style: st.name } });
+    this.changed();
+    this.select(el.id);
+    setTimeout(() => this.editText(el), 30);
+  }
+  /** Correct the slide to the deck's brand; template content is never touched. */
+  runBrandCheck() {
+    if (this.editing) this.finishText();
+    const s = this.slide();
+    const r = brandCheck(s, this.brand(), this.deck, (el) => this.fromTemplate(el, s));
+    if (!r.changed) { toast('On brand. Nothing to fix on this slide.'); return; }
+    this.pushUndo();
+    s.elements = r.slide.elements;
+    this.track('brand.check', { detail: { fixes: r.fixes.length } });
+    this.changed();
+    toast(`Brand check: ${r.fixes.join('; ')}.`, { action: 'Undo', onAction: () => this.undo(), ms: 9000 });
+  }
   async replaceImage() {
     const el = this.el(this.sel);
     if (!el || el.type !== 'image') return;
@@ -727,7 +894,9 @@ class Editor {
     const st = this.bodyStyle();
     let el;
     if (kind === 'text') {
-      el = { id: uid('e'), type: 'text', x: 60, y: 150, w: 320, h: 60, rot: 0, alpha: 1, design: false, text: { anchor: 't', inset: [4, 4, 4, 4], wrap: true, fit: 'none', paras: [{ align: 'l', level: 0, bullet: null, marL: 0, indent: 0, lineHeight: 1, spaceBefore: 0, spaceAfter: 0, runs: [{ ...st, t: 'Your text' }] }] } };
+      if (!s.blank) { toast('Text boxes go on blank slides. On template slides, click the text to change it.'); return; }
+      const kit = this.brand();
+      el = styledText(kit, kit.body, this.tone(), { x: kit.margin.x, y: 140, w: 320, h: kit.body.size * 3.6 }, 'Your text');
     } else if (kind === 'image') {
       const pic = await pickPicture();
       if (!pic) return;
@@ -747,6 +916,10 @@ class Editor {
       el = { id: uid('e'), type: 'chart', x: 110, y: 100, w: 500, h: 250, rot: 0, alpha: 1, design: false, kind: 'column', data: { labels: ['Before', 'After'], series: [{ name: 'Value', values: [40, 70] }] }, colors: (contrast.length ? contrast : ['#DAFF6B', '#F0764A']).slice(0, 5), font: st.font, textColor: isDark(this.slide().bg?.color) ? '#F5F6EE' : '#1C300B', legend: true, labels: true };
     }
     if (!el) return;
+    const spot = this.freeSpot(el.w, el.h);
+    if (!spot) { toast('There’s no open area on this slide for that, and it can’t cover the template’s text. Add a slide for it instead.', { error: true, ms: 7000 }); return; }
+    if (el.type === 'table') { el.cols = el.cols.map((c) => c * spot.k); el.rows.forEach((r) => { r.h *= spot.k; }); }
+    Object.assign(el, { x: spot.x, y: spot.y, w: spot.w, h: spot.h });
     this.pushUndo();
     s.elements.push(el);
     this.track(kind === 'image' ? 'image.insert' : 'element.add', { element: el.id, detail: { type: kind } });
@@ -870,10 +1043,28 @@ class Editor {
     const srcDeck = this.tpl && this.tpl.slides.length ? this.tpl : this.deck;
     const src = srcDeck.slides.filter((s) => !s.internal);
     const { dlg, close } = openDialog(html`<div class="dlg"><header class="dlg-head"><h2 id="as-h">Add a slide</h2>${closeX}</header>
-      <p class="muted sm">New slides come from this deck’s template, so they match its design. “Blank” keeps the design and clears the content for you to write.</p>
+      <h3 class="h3">Start blank</h3>
+      <ul class="layout-grid blank-grid">${['light', 'dark'].map((tone) => html`<li class="layout"><button type="button" class="blank-pick" data-blank="${tone}"><span class="deck-thumb">${thumbHtml(blankSlide(this.brand(), tone, this.deck.size), this.deck, this.values)}</span>
+        <strong class="sm">${tone === 'dark' ? 'Off-black' : 'Off-white'}</strong><span class="muted sm">An eyebrow and a headline in the deck’s type; add text, pictures, tables and charts.</span></button></li>`)}</ul>
+      <h3 class="h3">From the template</h3>
+      <p class="muted sm">These match the deck’s design. “Blank” keeps the design and clears the content for you to write.</p>
       <ul class="layout-grid">${src.map((s, k) => html`<li class="layout"><span class="deck-thumb">${thumbHtml(s, srcDeck, this.values)}</span><strong class="sm">${s.name}</strong>
         <span class="row"><button type="button" class="btn sm" data-add="${k}">Add as is</button><button type="button" class="btn sm ghost" data-add-blank="${k}">Add blank</button></span></li>`)}</ul></div>`, { wide: true, labelledBy: 'as-h' });
     dlg.addEventListener('click', (e) => {
+      const bl = e.target.closest('[data-blank]');
+      if (bl) {
+        const ns = blankSlide(this.brand(), bl.dataset.blank, this.deck.size);
+        this.pushUndo();
+        this.deck.slides.splice(this.cur + 1, 0, ns);
+        this.cur += 1;
+        this.track('slide.add', { slide: null, detail: { blank: bl.dataset.blank } });
+        this.orderDirty = true;
+        this.changed(true);
+        close();
+        this.panel = 'insert';
+        this.drawPanel();
+        return;
+      }
       const b = e.target.closest('[data-add],[data-add-blank]');
       if (!b) return;
       const s = src[Number(b.dataset.add ?? b.dataset.addBlank)];
@@ -1178,18 +1369,49 @@ class Editor {
       try { await put(email, null); draw(); say(`Removed ${nameOf(email)}.`, { undo: () => put(email, role) }); } catch (err) { say(err.message, { error: true }); }
     });
   }
+  /** Shown slides with text too long for its space: [{ i, n, name }]. */
+  overflowing() {
+    const out = [];
+    this.deck.slides.forEach((s, i) => { if (s.internal || s.skip) return; if (s.elements.some((el) => el.type === 'text' && this.overflows(el, s))) out.push({ i, n: this.slideNumber(i), name: s.name }); });
+    return out;
+  }
   async gateCheck(kind, format) {
+    const over = this.overflowing();
+    if (over.length) {
+      const first = over[0];
+      toast(`Text is too long for its space on ${over.length === 1 ? `slide ${first.n}` : `slides ${over.map((o) => o.n).join(', ')}`}. Shorten it first, so nothing covers the design.`, { error: true, ms: 8000 });
+      this.goSlide(first.i);
+      return false;
+    }
     if (this.isDirty()) await this.save();
     try { await api(`decks/${this.id}/${kind}`, { method: 'POST', body: { format } }); return true; } catch (e) {
-      if (e.status === 422) {
-        this.panel = 'customize'; this.drawPanel();
-        toast(`${e.message} They’re listed in Customize.`, { error: true, ms: 7000 });
-        const first = e.data.missing?.[0]?.key;
-        if (first) setTimeout(() => { this.$panel.querySelector(`[data-key="${CSS.escape(first)}"] input, [data-key="${CSS.escape(first)}"] textarea, [data-key="${CSS.escape(first)}"] button`)?.focus(); this.showField(first); }, 60);
-        return false;
-      }
+      if (e.status === 422) return this.missingDialog(e.data.missing || [], kind, format);
       throw e;
     }
+  }
+  /** Before presenting or exporting: the slides that still need details, each with Fill in or Leave out. */
+  missingDialog(missing, kind, format) {
+    return new Promise((resolve) => {
+      const bySlide = new Map();
+      for (const m of missing) for (const sl of m.slides || []) { if (!bySlide.has(sl.id)) bySlide.set(sl.id, { ...sl, labels: [] }); bySlide.get(sl.id).labels.push(m.label); }
+      const list = [...bySlide.values()].sort((a, b) => a.n - b.n);
+      const verb = kind === 'present' ? 'present' : 'export';
+      const { dlg, close } = openDialog(html`<div class="dlg"><header class="dlg-head"><h2 id="md-h">${list.length === 1 ? 'One slide still needs details' : `${list.length} slides still need details`}</h2>${closeX}</header>
+        <p class="muted sm">Fill them in, or leave out slides you won’t use. Nothing goes out with a placeholder in it.</p>
+        <ul class="plain md-list">${list.map((sl) => html`<li data-sid="${sl.id}"><span class="md-n">${sl.n}</span><span class="md-t"><strong>${sl.name || `Slide ${sl.n}`}</strong><span class="muted sm">${sl.labels.length > 3 ? `${sl.labels.slice(0, 2).join(', ')} and ${sl.labels.length - 2} more` : sl.labels.join(', ')}</span></span>
+          <button type="button" class="btn sm" data-md-fill="${sl.id}">Fill in</button><button type="button" class="btn sm ghost" data-md-out="${sl.id}">Leave out</button></li>`)}</ul>
+        <div class="dlg-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button type="button" class="btn primary" data-md-all>Leave ${list.length === 1 ? 'it' : 'them all'} out and ${verb}</button></div></div>`, { labelledBy: 'md-h' });
+      const leaveOut = (ids) => { this.pushUndo(); for (const id of ids) { const s = this.deck.slides.find((x) => x.id === id); if (s && !s.skip) { s.skip = true; this.track('slide.skip', { slide: s.source || s.id }); } } this.changed(true); this.drawBadges(); };
+      dlg.addEventListener('click', async (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.mdFill) { close(); const i = this.deck.slides.findIndex((s) => s.id === b.dataset.mdFill); if (i >= 0) this.goSlide(i); this.panel = 'customize'; this.drawPanel(); resolve(false); return; }
+        if (b.dataset.mdOut) { leaveOut([b.dataset.mdOut]); b.closest('li').remove(); if (!dlg.querySelector('[data-sid]')) { close(); resolve(await this.gateCheck(kind, format)); } return; }
+        if ('mdAll' in b.dataset) { leaveOut([...dlg.querySelectorAll('[data-sid]')].map((li) => li.dataset.sid)); close(); resolve(await this.gateCheck(kind, format)); return; }
+        if ('close' in b.dataset) { close(); resolve(false); }
+      });
+      dlg.addEventListener('close', () => resolve(false));
+    });
   }
   async present() {
     if (!(await this.gateCheck('present'))) return;
