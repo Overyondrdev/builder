@@ -28,6 +28,7 @@ export async function listTemplates(env, user) {
 export async function getTemplate(env, user, id) {
   const t = await env.DB.prepare('SELECT * FROM templates WHERE id = ?').bind(id).first();
   if (!t || (t.status !== 'published' && !isAdmin(user))) throw notFound('That template doesn’t exist.');
+  if (t.conversion === 'pending') throw new HttpError(409, 'This template is still being made editable from its PDF.', { pending: true });
   const body = await getJson(env, `templates/${id}/v${t.version}.json`);
   if (!body) throw notFound('That template’s slides are missing.');
   return { template: t, deck: body };
@@ -46,6 +47,29 @@ export async function createTemplate(env, user, b) {
   await claimMedia(env, Object.keys(deck.media), 'template', id);
   await audit(env, user, 'template.create', id, { name, slides: deck.slides.length });
   return { id };
+}
+
+/**
+ * An owner or template manager uploads a master deck as a PDF (body = the file, up to 95 MB). A PDF holds no text
+ * boxes, so it can't be converted in the browser: it waits (conversion 'pending') until it's converted into a locked
+ * design layer per slide plus editable text where the PDF had it (README "Templates from a PDF"), then reviewed.
+ */
+export async function uploadTemplateSource(env, user, request, url) {
+  if (!isAdmin(user)) throw forbidden('Only template managers can add templates.');
+  const type = (request.headers.get('content-type') || '').split(';')[0].trim();
+  if (type !== 'application/pdf') throw bad('Upload the deck as a PDF here (PowerPoint files are converted in your browser instead).');
+  const len = Number(request.headers.get('content-length') || 0);
+  if (!len) throw bad('The file is empty.');
+  if (len > 95 * 1024 * 1024) throw bad('That PDF is larger than 95 MB. Export it with smaller images and try again.');
+  const id = newId('t', 10);
+  const key = `sources/${id}.pdf`;
+  await env.FILES.put(key, request.body, { httpMetadata: { contentType: 'application/pdf' } });
+  const name = String(url.searchParams.get('name') || 'Untitled template').trim().slice(0, 120);
+  const ts = now();
+  await env.DB.prepare(`INSERT INTO templates (id, name, description, vertical, status, version, slide_count, field_count, source_name, created_by, created_at, updated_by, updated_at, source_key, conversion)
+    VALUES (?, ?, '', '', 'draft', 0, 0, 0, ?, ?, ?, ?, ?, ?, 'pending')`).bind(id, name, String(url.searchParams.get('file') || '').slice(0, 200), user.email, ts, user.email, ts, key).run();
+  await audit(env, user, 'template.upload_pdf', id, { name, bytes: len });
+  return { id, pending: true };
 }
 
 /** Change a template: details, its fields (labels, types, merges), slide flags, or a whole new body (new version). */

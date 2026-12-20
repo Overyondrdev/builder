@@ -18,26 +18,37 @@ export async function renderTemplates(main) {
       ${templates.length ? html`<ul class="tpl-grid">${templates.map((t) => html`<li><a class="tpl-card" href="${isAdmin() ? `/templates/${t.id}` : `/new?template=${t.id}`}" data-link>
         <span class="deck-thumb" data-tthumb="${t.id}"><span class="thumb-ph"></span></span><strong>${t.name}</strong>
         <span class="muted sm">${plural(t.slide_count, 'slide')} · ${plural(t.field_count, 'area')} to customise · ${plural(t.decks, 'deck')}</span>
-        ${isAdmin() ? html`<span class="tag${t.status === 'published' ? ' ok' : ''}">${status[t.status]}</span>` : ''}</a></li>`)}</ul>` : html`<div class="empty"><h2>No templates yet</h2>${isAdmin() ? html`<p><a href="/templates/new" data-link>Upload your first deck</a> as a PowerPoint file.</p>` : html`<p>A template manager will add them.</p>`}</div>`}`);
-    for (const el of page.querySelectorAll('[data-tthumb]')) api(`templates/${el.dataset.tthumb}`).then((r) => { const s = r.deck.slides.find((x) => !x.internal && !x.skip) || r.deck.slides[0]; if (s) render(el, thumbHtml(s, r.deck)); }).catch(() => {});
+        ${isAdmin() ? html`<span class="tag${t.status === 'published' ? ' ok' : ''}">${t.conversion === 'pending' ? 'Being made editable from its PDF' : status[t.status]}</span>` : ''}</a></li>`)}</ul>` : html`<div class="empty"><h2>No templates yet</h2>${isAdmin() ? html`<p><a href="/templates/new" data-link>Upload your first deck</a> as a PowerPoint file.</p>` : html`<p>A template manager will add them.</p>`}</div>`}`);
+    for (const el of page.querySelectorAll('[data-tthumb]')) api(`templates/${el.dataset.tthumb}`, { quiet: true }).then((r) => { const s = r.deck.slides.find((x) => !x.internal && !x.skip) || r.deck.slides[0]; if (s) render(el, thumbHtml(s, r.deck)); }).catch(() => {});
   } catch (e) { showError(e); }
 }
 
 export async function renderUpload(main) {
   if (!isAdmin()) { render(main, html`<div class="page"><h1>Templates</h1><p>Only template managers can upload decks.</p></div>`); return; }
   render(main, html`<div class="page narrow"><p class="eyebrow"><a href="/templates" data-link>Templates</a></p><h1>Upload a deck</h1>
-    <p class="lede">Upload the master deck as a PowerPoint file (.pptx). From Google Slides: File → Download → Microsoft PowerPoint. From Keynote: File → Export To → PowerPoint.</p>
+    <p class="lede">Upload the master deck as a PowerPoint file (.pptx) or a PDF. A PowerPoint becomes a template straight away. A PDF has no text boxes, so it is made editable first: each slide’s design becomes a locked layer and its text becomes editable boxes in the same places. You’ll find it here to review when it’s ready.</p>
     <ul class="checklist"><li>Mark every area that must be customised with brackets, for example <code>[School Name]</code>, <code>[State Name]</code> or <code>[District Name 1]</code>, or with <code>INSERT XX: what to add</code>. Photo slots are boxes that say <code>INSERT XX photo: …</code>.</li>
       <li>Rep-only slides (guides, section dividers) say <code>DO NOT PRESENT</code> or <code>DELETE BEFORE PRESENTING</code>. Hidden slides become optional slides people can switch on.</li>
       <li>Speaker notes come with each slide.</li></ul>
-    <label class="drop" data-drop><input type="file" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" data-file /><strong>Choose the .pptx file</strong><span class="muted sm">or drop it here</span></label>
+    <label class="drop" data-drop><input type="file" accept=".pptx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" data-file /><strong>Choose the .pptx or .pdf file</strong><span class="muted sm">or drop it here</span></label>
     <p data-progress role="status" class="sm"></p></div>`);
   const input = main.querySelector('[data-file]');
   const drop = main.querySelector('[data-drop]');
   const progress = main.querySelector('[data-progress]');
   const handle = async (file) => {
     if (!file) return;
-    if (!/\.pptx$/i.test(file.name)) { showError(new Error('Choose a PowerPoint (.pptx) file. PDFs can’t be edited.')); return; }
+    if (/\.pdf$/i.test(file.name)) {
+      if (file.size > 95 * 1024 * 1024) { showError(new Error('That PDF is larger than 95 MB. Export it with smaller images and try again.')); return; }
+      try {
+        progress.textContent = `Uploading ${Math.round(file.size / 1048576)} MB…`;
+        const name = file.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim();
+        await api(`templates/source?name=${encodeURIComponent(name)}&file=${encodeURIComponent(file.name)}`, { method: 'POST', raw: file, headers: { 'content-type': 'application/pdf' } });
+        toast('Uploaded. It will appear in Templates as soon as it has been made editable.', { ms: 8000 });
+        go('/templates', { replace: true });
+      } catch (e) { progress.textContent = ''; showError(e); }
+      return;
+    }
+    if (!/\.pptx$/i.test(file.name)) { showError(new Error('Choose a PowerPoint (.pptx) or PDF file.')); return; }
     try {
       progress.textContent = 'Reading the slides…';
       const { importPptx } = await import('./shared/pptx-import.js');
@@ -80,7 +91,10 @@ export async function renderTemplate(main, id) {
   if (!isAdmin()) { go(`/new?template=${id}`, { replace: true }); return; }
   render(main, html`<div class="page"><h1>Template</h1><div class="skel"></div></div>`);
   let t, deck;
-  try { ({ template: t, deck } = await api(`templates/${id}`)); } catch (e) { showError(e); return; }
+  try { ({ template: t, deck } = await api(`templates/${id}`)); } catch (e) {
+    if (e.data && e.data.pending) { render(main.querySelector('.page'), html`<p class="eyebrow"><a href="/templates" data-link>Templates</a></p><h1>Being made editable</h1><p class="lede">This deck was uploaded as a PDF. Each slide’s design is being turned into a locked layer, with its text as editable boxes in the same places. It will be ready here to review and publish.</p>`); return; }
+    showError(e); return;
+  }
   await loadFonts(deck);
   const page = main.querySelector('.page');
   let sel = deck.slides.findIndex((s) => !s.internal) || 0;

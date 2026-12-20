@@ -206,3 +206,18 @@ test('voice rewrites: cached and capped', async () => {
   assert.ok(calls <= 1);
 });
 void setup; void promote;
+
+test('a template uploaded as a PDF waits for conversion; only template managers upload', async () => {
+  const env = await makeEnv();
+  await call(env, worker, '/api/me');
+  const pdf = new TextEncoder().encode('%PDF-1.7\n%test\n');
+  assert.equal((await call(env, worker, '/api/templates/source?name=Deck', { method: 'POST', as: STAFF, raw: pdf, headers: { 'content-type': 'application/pdf', 'content-length': String(pdf.length) } })).status, 403);
+  assert.equal((await call(env, worker, '/api/templates/source?name=Deck', { method: 'POST', as: OWNER, raw: pdf, headers: { 'content-type': 'image/png', 'content-length': String(pdf.length) } })).status, 400);
+  const up = await call(env, worker, '/api/templates/source?name=Education%20deck&file=deck.pdf', { method: 'POST', as: OWNER, raw: pdf, headers: { 'content-type': 'application/pdf', 'content-length': String(pdf.length) } });
+  assert.equal(up.status, 200, JSON.stringify(up.data));
+  assert.ok(env.FILES.map.has(`sources/${up.data.id}.pdf`));
+  const list = (await call(env, worker, '/api/templates', { as: OWNER })).data.templates;
+  assert.equal(list[0].conversion, 'pending');
+  assert.equal((await call(env, worker, `/api/templates/${up.data.id}`, { as: OWNER })).status, 409);
+  assert.equal((await call(env, worker, '/api/templates', { as: STAFF })).data.templates.length, 0, 'members never see it');
+});

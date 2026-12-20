@@ -25,7 +25,7 @@ test('every table the app needs exists, with its key columns', async () => {
   const cols = (t) => db.sqlite.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
   const want = {
     roles: ['email', 'role', 'updated_by', 'updated_at'],
-    templates: ['id', 'name', 'description', 'vertical', 'status', 'version', 'slide_count', 'field_count', 'source_name', 'created_by', 'created_at', 'updated_by', 'updated_at', 'published_at'],
+    templates: ['id', 'name', 'description', 'vertical', 'status', 'version', 'slide_count', 'field_count', 'source_name', 'created_by', 'created_at', 'updated_by', 'updated_at', 'published_at', 'source_key', 'conversion'],
     decks: ['id', 'owner_email', 'title', 'template_id', 'template_version', 'profile_id', 'values_json', 'version', 'created_at', 'updated_at', 'updated_by', 'trashed_at', 'copied_from', 'last_exported_at', 'last_presented_at'],
     deck_shares: ['deck_id', 'email', 'role', 'added_by', 'added_at'],
     profiles: ['id', 'owner_email', 'name', 'values_json', 'created_at', 'updated_at', 'trashed_at'],
