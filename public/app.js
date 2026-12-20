@@ -75,7 +75,7 @@ async function boot() {
   groups.push({ label: isAdmin() ? 'Templates & insights' : 'Templates', items: admin });
   if (window.YondrShell) {
     shell = window.YondrShell.mount({
-      tool: 'Deck Builder', toolIcon: 'file', home: '/', user: me.email,
+      tool: 'Deck Builder', toolIcon: 'builder', home: '/', user: me.email,
       logo: { light: '/brand/yondr-dark-green.svg', dark: '/brand/yondr-off-white.svg' },
       action: { label: 'New deck', icon: 'plus', href: '/new' },
       groups,
