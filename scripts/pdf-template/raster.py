@@ -362,7 +362,8 @@ def convert_raster(doc, out, fonts_dir):
             pad = max(3, l['size'] * zoom * 0.14)
             x0, y0, x1, y1 = l['box']
             bg = l['bg']
-            if any(sp['field'] for sp in l['spans']):
+            field = any(sp['field'] for sp in l['spans'])
+            if field:
                 for m in (10, 16, 24, 34):
                     c = median_color(ring(img, l['box'], m))
                     if dist(c, bg) > 30:
@@ -370,7 +371,25 @@ def convert_raster(doc, out, fonts_dir):
                         break
             if l['text'].lstrip()[:1] in '•·▪◦-–':
                 x0 -= l['size'] * zoom * 0.8  # OCR boxes start after the picture's bullet
-            draw.rectangle([x0 - pad, y0 - pad * 0.6, x1 + pad, y1 + max(pad, l['size'] * zoom * 0.28)], fill=bg)
+            rect = [x0 - pad, y0 - pad * 0.6, x1 + pad, y1 + max(pad, l['size'] * zoom * 0.28)]
+            if field and bg != l['bg']:
+                # A placeholder's highlight can reach past the text OCR found: follow it to its real edges.
+                hl = l['bg']
+                px = img.load()
+                ys = range(max(0, int(y0)), min(img.height, int(y1)), 2)
+                def is_hl(x):
+                    if x < 0 or x >= img.width:
+                        return False
+                    hits = sum(1 for y in ys if dist(px[x, y], hl) < 45)
+                    return hits > len(ys) * 0.5
+                xr = int(rect[2])
+                while xr < rect[2] + 90 and is_hl(xr):
+                    xr += 1
+                xl = int(rect[0])
+                while xl > rect[0] - 90 and is_hl(xl):
+                    xl -= 1
+                rect[0], rect[2] = min(rect[0], xl - 2), max(rect[2], xr + 2)
+            draw.rectangle(rect, fill=bg)
         mid = f'bg{n + 1}'
         path = out / f'{mid}.jpg'
         img.save(path, quality=88)
