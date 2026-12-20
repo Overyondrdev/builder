@@ -422,7 +422,7 @@ export function listSvg(items, deck, opts = {}) {
         for (const d of line.deco) {
           if (d.kind === 'hl') s += `<rect x="${f(ox + d.x)}" y="${f(oy + d.y)}" width="${f(d.w)}" height="${f(d.h)}" fill="${d.color}"/>`;
           else if (d.kind === 'ul') s += `<rect x="${f(ox + d.x)}" y="${f(oy + d.y)}" width="${f(d.w)}" height="${f(d.h)}" fill="${d.color}"/>`;
-          else if (d.kind === 'field') s += `<rect class="fld${d.filled ? ' ok' : ''}" data-field="${esc(d.field)}" x="${f(ox + d.x)}" y="${f(oy + d.y)}" width="${f(d.w)}" height="${f(d.h)}" rx="2" fill="${d.filled ? '#DAFF6B' : '#FFD54A'}" fill-opacity="${d.filled ? 0.25 : 0.55}"/>`;
+          else if (d.kind === 'field') s += `<rect class="fld${d.filled ? ' ok' : ''}" data-field="${esc(d.field)}" x="${f(ox + d.x)}" y="${f(oy + d.y)}" width="${f(d.w)}" height="${f(d.h)}" rx="2" fill="${d.filled ? '#DAFF6B' : '#FFD54A'}" fill-opacity="${d.filled ? 0 : 0.55}"/>`; // a filled detail is no longer marked (still clickable to change)
         }
         if (line.bullet) s += textEl(ox + line.bullet.x, oy + line.bullet.baseline, line.bullet.str, line.bullet.run);
         for (const p of line.pieces) if (p.str.trim()) s += textEl(ox + p.x, oy + p.baseline, p.str, p.run);

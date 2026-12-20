@@ -197,6 +197,8 @@ html.dragging, html.dragging * { cursor: grabbing !important; user-select: none;
 .te { position: absolute; display: flex; flex-direction: column; outline: 2px solid #4F6B35; background: rgb(255 255 255 / .04); cursor: text; overflow: visible; white-space: pre-wrap; word-break: break-word; z-index: 5; }
 .te:focus { outline: 2px solid #4F6B35; }
 .te-field { background: rgb(255 213 74 / .6); border-radius: 2px; cursor: pointer; }
+.te-field.filled { background: none; }
+.te-field.filled:hover, .te-field.filled:focus-visible { background: rgb(218 255 107 / .25); }
 .te-bar { position: absolute; z-index: 6; display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--y-surface); box-shadow: var(--y-lift); }
 .te-bar button { min-width: 30px; height: 30px; border: 1px solid var(--y-hair); border-radius: 8px; background: var(--y-surface); cursor: pointer; }
 .te-bar .primary { background: var(--y-accent); color: var(--y-on-accent); border-color: var(--y-accent); padding: 0 10px; }

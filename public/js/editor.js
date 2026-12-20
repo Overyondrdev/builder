@@ -595,10 +595,10 @@ class Editor {
         if (r.field) {
           span.dataset.field = r.field;
           span.contentEditable = 'false';
-          span.className = 'te-field';
+          span.className = filled(this.values[r.field]) ? 'te-field filled' : 'te-field';
           const v = this.values[r.field];
           span.textContent = typeof v === 'string' && v.trim() ? v : r.t;
-          span.title = `${this.deck.fields.find((f) => f.key === r.field)?.label || 'Detail'}: click to fill it in`;
+          span.title = `${this.deck.fields.find((f) => f.key === r.field)?.label || 'Detail'}: click to ${filled(this.values[r.field]) ? 'change' : 'fill'} it`;
         } else span.textContent = r.t;
         div.appendChild(span);
       });
