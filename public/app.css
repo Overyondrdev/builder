@@ -439,3 +439,8 @@ body.is-present .pr-choose, body.is-present .page { background: var(--y-bg); min
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .sh-box .sh-q, .sh-box .sh-q:focus, .sh-box .sh-q:focus-visible { border: 0; outline: 0; box-shadow: none; min-height: 0; background: transparent; }
 .share-add { align-items: start; }
+/* You, at the top of Profiles (the profile picture at the foot of the sidebar opens it). */
+.me-card { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px; margin: 0 0 22px; border: 1px solid var(--y-hair); background: var(--y-surface); border-radius: var(--y-r-card); }
+.me-card > .y-av { --y-av: 48px; font-size: 17px; flex: none; }
+.me-card .grow { min-width: 0; flex: 1 1 200px; overflow-wrap: anywhere; }
+.me-card p { margin: 2px 0 0; }

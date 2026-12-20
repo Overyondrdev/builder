@@ -1,7 +1,19 @@
 // Profiles: each person's saved audience details (a district's name, its state, schools, logos…) to fill new decks
-// from. Private to the person. Fields come from every published template, so one profile works across decks.
-import { ICON, api, confirmDialog, fmtAgo, html, render, showError, toast } from './core.js';
+// from. Private to the person. Fields come from every published template, so one profile works across decks. Your
+// profile picture at the foot of the sidebar opens this page, so it starts with you: photo, name, email and role.
+import { ICON, api, avatar, confirmDialog, fmtAgo, html, nameOf, render, showError, state, toast } from './core.js';
 import { fieldsForm, filled } from './fields-ui.js';
+
+const ROLE = { owner: 'Owner', admin: 'Template manager', member: 'Member' };
+const SIGN_OUT = () => `https://auth.overyondrdev.com/logout?return=${encodeURIComponent(location.origin + '/')}`;
+/** You (owner, 20 Dec 2026: "my profile access should be through my profile picture in the bottom of the nav"). */
+function meHead() {
+  const me = state.me;
+  if (!me) return '';
+  return html`<section class="me-card" aria-label="You">${avatar(me.email, 'lg')}<div class="grow"><strong>${me.name || nameOf(me.email)}</strong>
+    <p class="muted sm">${me.email} · ${ROLE[me.role] || 'Member'}</p><p class="muted sm">The Deck Builder doesn’t send email.</p></div>
+    <a class="btn sm" href="${SIGN_OUT()}">Sign out</a></section>`;
+}
 
 const STANDARD = [
   { key: 'logo', label: 'Logo', type: 'logo', hint: 'Their full logo (PNG or SVG with a transparent background is best)' },
@@ -21,7 +33,7 @@ export async function renderProfiles(main) {
   const page = main.querySelector('.page');
   let editing = null;
   const draw = () => {
-    render(page, html`<header class="page-head"><div><p class="eyebrow">Deck Builder</p><h1>Profiles</h1>
+    render(page, html`${meHead()}<header class="page-head"><div><p class="eyebrow">Deck Builder</p><h1>Profiles</h1>
       <p class="lede">Save the details you use again and again (a district, its schools, its logo) and fill a new deck from them in one step. Only you see your profiles.</p></div>
       <button type="button" class="btn primary" data-new>${ICON.plus} New profile</button></header>
       ${profiles.length ? html`<ul class="prof-list">${profiles.map((p) => html`<li class="${editing === p.id ? 'is-open' : ''}"><div class="prof-head">

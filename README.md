@@ -46,6 +46,8 @@ The deck document format is in [docs/MODEL.md](docs/MODEL.md).
   or PDF with notes pages. Speaker notes come with it. **Export and present are refused until every area on a shown
   slide is filled** (`POST /api/decks/:id/export|present` → 422 with the missing list).
 - **Profiles** (`/profiles`): each person's saved details (district, schools, logo, logo mark) to fill decks from.
+  Your profile picture at the foot of the sidebar opens it, and it starts with you (photo, name, email, role, Sign out;
+  owner, 20 Dec 2026). The Deck Builder doesn't send email, so there are no Email settings.
 - **Insights** (`/insights`, template managers): decks, edits, exports, presentations, people; per template slide:
   edits, skipped, removed, added again, average time presented, in exports, and the **win rate** of decks that
   included it once reps record outcomes (won/lost, amount, CRM opportunity ID; `deck_outcomes`). `GET
