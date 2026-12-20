@@ -1,0 +1,196 @@
+# Yondr Deck Builder
+
+**https://builder.overyondrdev.com**: Yondr staff make on-brand sales decks from approved templates. A template admin
+uploads a deck; the builder finds the areas that must be customised for each audience and turns them into fields.
+Sellers start a deck from a template, fill in the audience fields (or pick a saved profile, logos included), edit text,
+reorder slides, add slides made from the template's own designs, add tables, charts and pictures from the
+[Asset Library](https://assets.overyondrdev.com), check the copy against the brand voice, share and edit together,
+present from the portal (speaker notes for the presenter only) and export. A deck can't be exported while any audience
+field is still empty, and exports are locked so the design can't be changed elsewhere. Analytics show who edits what
+and, with outcomes, what works in the field.
+
+One Cloudflare Worker (`yondr-builder`) with D1 `yondr-builder`, private R2 `yondr-builder`, Workers AI and a Durable
+Object for live rooms. Part of the overyondrdev.com platform: start with the
+[handbook](https://github.com/Overyondrdev/overyondr-website-v1/blob/main/docs/handbook/README.md); sign-in, deploy and
+Cloudflare rules are in [docs/PLATFORM.md](https://github.com/Overyondrdev/overyondr-website-v1/blob/main/docs/PLATFORM.md).
+The deck document format is in [docs/MODEL.md](docs/MODEL.md).
+
+## Features
+
+- **Templates** (template managers and owners, `/templates`): upload a PowerPoint (.pptx; Google Slides, Keynote and
+  PowerPoint all save one). The browser converts it (`public/js/shared/pptx-import.js`) into the deck format
+  (docs/MODEL.md): backgrounds, the layout's own shapes (logos, footers), shapes, custom shapes, pictures with crops,
+  text with its fonts, sizes, colours, spacing and bullets, tables, groups, speaker notes, hidden slides. It finds the
+  **areas to customise**: bracketed text (`[School]`, `[State Name]`, `[District Name 1]`), `INSERT XX: …` notes,
+  `XXXXXX` filler, and boxes saying `INSERT XX photo: …` (photo slots). Slides saying `DO NOT PRESENT` / `DELETE
+  BEFORE PRESENTING` are **rep only** (never presented or exported); hidden slides are **optional** (start skipped).
+  The review page renames areas, sets photo/logo, merges duplicates, unmarks one, sets each slide's kind, publishes.
+- **Decks** (`/`, `/new`, `/decks/:id`): start from a published template; fill its areas now, from a **profile**, or
+  later (yellow on the slides until filled). The editor: slide rail (drag or Alt+↑/↓ to reorder, duplicate, skip,
+  delete), **Add slide** from the deck's own template (as is, or blank), click text to edit it in place (bold/italic),
+  move and resize content blocks with snapping (arrow keys too), insert text, pictures from the **Asset Library**,
+  tables and charts in the template's palette, speaker notes, undo/redo, autosave, colleagues' changes by polling with
+  per-slide conflicts, presence. **Design is locked**: template design elements keep their place and style (the
+  Worker enforces it in `src/model.js` `enforceDesign`); their text can change; text sizes stay near the template's.
+- **Brand voice** (`public/js/shared/voice*.js`, `src/voice-ai.js`): checks the wording people write or change
+  against the Yondr Brand Messaging Guide (October 2026): product-first wording, "phone free" spelling, internal-only
+  language, figures not in the approved proof points, jargon. One-click suggestions; **Suggest a rewrite** asks Workers
+  AI for an "AI draft" the person reviews (cached in `voice_cache`, capped per day by `AI_DAILY_CAP`).
+- **Share and copy**: owners share with Yondr colleagues to edit or view (`deck_shares`); viewers present it or
+  **Make a copy** of their own.
+- **Present** (`/present/:id`) on any device: on this screen (notes hidden), presenter view (current and next slide,
+  notes, timer) with an audience window synced by BroadcastChannel, or a phone as remote and notes screen over a live
+  room (`LiveRoom` Durable Object, joined only by people who can open the deck). The audience never sees notes.
+- **Export** (locked): every shown slide is drawn at 1920×1080 by the same renderer and becomes one locked picture
+  (`public/js/export/`): PowerPoint (opens in PowerPoint, Keynote and Google Slides; picture locks, marked final), PDF,
+  or PDF with notes pages. Speaker notes come with it. **Export and present are refused until every area on a shown
+  slide is filled** (`POST /api/decks/:id/export|present` → 422 with the missing list).
+- **Profiles** (`/profiles`): each person's saved details (district, schools, logo, logo mark) to fill decks from.
+- **Insights** (`/insights`, template managers): decks, edits, exports, presentations, people; per template slide:
+  edits, skipped, removed, added again, average time presented, in exports, and the **win rate** of decks that
+  included it once reps record outcomes (won/lost, amount, CRM opportunity ID; `deck_outcomes`). `GET
+  /api/insights.csv` gives one row per deck to join with sales data by CRM ID. Events: `events` (`src/events.js`).
+
+## Map
+
+| Path | What |
+| --- | --- |
+| `src/index.js` | Routing: the sign-in gate on every request, static files, the app shell, live rooms, `/api/*`, staging tools |
+| `src/pages.js` | The app shell's CSP, the feedback widget tag, the client-side routes (`APP_ROUTE`) |
+| `src/api.js`, `src/router.js` | The API: `route(method, path, handler)` registry (`router.js`) and `handleApi`; feature modules are imported in `api.js` |
+| `src/http.js` | CSRF rule (`X-Yondr-Builder: 1` + own Origin), JSON and error helpers |
+| `src/auth.js` | Who is signed in (`DEV_EMAIL` on localhost only; staging test sessions), app roles |
+| `src/ops-roles.js` | Yondr Ops: `GET /api/ops/health` (token) and `GET/PUT /api/ops/roles` |
+| `src/live.js` | `LiveRoom` Durable Object: relays JSON between the people in a room (WebSocket hibernation) |
+| `src/schema.js` | D1 schema, applied automatically; additive only (`ADDED_COLUMNS`, `SCHEMA_VERSION`) |
+| `src/staging.js`, `src/test-people.js` | The staging twin only (`STAGING = "1"`): test sign-in, reset, sample data, ribbon; fictional people |
+| `src/util.js` | ids, retry/quietly, audit, small helpers |
+| `src/yondr-session.js` | **Unchanged copy** of `overyondr-website-v1/auth/src/session.js` (CI compares) |
+| `src/yondr-fonts.js`, `public/yondr-type.css` | **Unchanged copies** of `overyondr-website-v1/scripts/shared/` (brand type; fonts from R2) |
+| `public/yondr-ui.css`, `yondr-shell.js`, `yondr-avatar.js`, `yondr-icons.*`, `yondr-tour.*` | **Unchanged copies** of the UI kit (handbook 13) |
+| `public/index.html`, `public/app.js`, `public/app.css` | The app shell and the app |
+| `public/js/shared/`, `public/js/export/` | Deck model, import, rendering, brand voice rules and exporters (docs/MODEL.md) |
+| `public/fonts/open/` | Open (OFL) fonts the templates use: Inter Tight, Inter, Lato, Space Grotesk (latin), `fonts.css`, `LICENSES/` |
+| `public/brand/` | Yondr wordmarks (public) |
+| `scripts/build-static.mjs` | Bundles `public/` into `src/static.generated.js` (git-ignored; capped at 3 MB) |
+| `scripts/check.mjs`, `secret-scan.mjs`, `check-staging.mjs`, `staging-rules.mjs` | Repo rules (below) and the staging guard rails |
+| `scripts/make-staging-key.mjs` | Makes the staging test sign-in key pair (owner, once) |
+| `test/` | `node --test`; `test/helpers.js` fakes D1 (`node:sqlite`), R2 and the live rooms, and signs sessions |
+| `e2e/` | Playwright tests against staging (`npm run e2e:staging`) |
+
+## Sign-in and security
+
+- Every request (pages, files, fonts, API, live rooms) checks the Yondr session (`src/yondr-session.js`). Signed out:
+  pages 302 to `https://auth.overyondrdev.com/login?return=…`, API 401 JSON. Public: `/robots.txt`, `/brand/*`, and
+  the token-only `GET /api/ops/health` (`X-Ops-Token` = `OPS_HEALTH_TOKEN`; one `SELECT 1`; `{ ok, db_ms }` only).
+- Static files are bundled into the Worker, so they are gated too, and deploys work from Claude cloud sessions.
+- CSRF: every state change needs `X-Yondr-Builder: 1` and this site's `Origin` (or, for `PUT /api/ops/roles` only,
+  `https://ops.overyondrdev.com`). No CORS.
+- Live rooms (`GET /api/live/:room`, WebSocket): signed in, this site's `Origin`, and the app's room guard
+  (`setLiveGuard` in `src/router.js`; until the app sets one, nobody joins). The Worker tells the room who connected
+  (`X-Live-Email`/`X-Live-Name`, removed from what the browser sent); the room relays JSON (≤ 64 KiB) to the others
+  with `from` added, and sends `hello`/`join`/`leave`.
+- CSP (`src/pages.js`): `default-src 'none'`; scripts from this site, `auth.overyondrdev.com` (people picker) and the
+  feedback tool; `connect-src` adds `wss://<this host>`; `img-src 'self' data: blob:` plus the feedback tool and
+  Google photos; `font-src 'self'`; `worker-src 'self' blob:`; `frame-ancestors 'none'`; `style-src 'unsafe-inline'`
+  only for the feedback widget's Shadow DOM: the app's own markup has no inline styles or scripts (`npm run check`).
+- The feedback widget (`data-project="builder"`) is added by the Worker on `*.overyondrdev.com` (staging: the feedback
+  tool's staging twin), never on localhost.
+- `workers_dev` and `preview_urls` are `false`. `DEV_EMAIL` is honoured on localhost only.
+
+## Roles
+
+| Role | Who | Can |
+| --- | --- | --- |
+| Member | every signed-in member of staff | make decks from published templates, share, copy decks shared with them, keep profiles |
+| Template admin (`admin`) | given by an owner | manage templates, see Insights and outcomes |
+| Owner (`owner`) | `OWNER_EMAILS` secret, or given by an owner | everything, incl. roles |
+
+Roles are enforced in the Worker (`user.role`, `atLeast(user, 'admin')` in `src/auth.js`); the page only hides.
+Access to one deck (owner, shared to edit, shared to view) is `deck_shares`. **Roles from Yondr Ops**: Ops → People &
+roles calls `GET/PUT /api/ops/roles` as the owner (their own session, `X-Yondr-Builder: 1`, Origin ops); owners only;
+`OWNER_EMAILS` owners are locked, nobody changes their own role, the last owner stays; audited `via: ops`. Removing a
+role sets the row back to `member`.
+
+## Data
+
+D1 tables (`src/schema.js`): `roles`, `templates`, `decks`, `deck_shares`, `profiles`, `deck_outcomes`, `events`
+(analytics, append-only), `presence`, `voice_cache`, `ai_usage`, `audit` (append-only), `schema_meta`. Documents
+(templates, decks, profile logos, exports) live in R2. **Nothing is hard-deleted**: decks and profiles are trashed
+(`trashed_at`), templates archived; only `deck_shares` and `presence` rows are deleted (`npm run check`). Schema
+changes are additive; bump `SCHEMA_VERSION` and record the fingerprint in `test/schema-fingerprint.json`.
+
+## Secrets
+
+| Secret | What |
+| --- | --- |
+| `OWNER_EMAILS` | Owners (comma-separated addresses) |
+| `OPS_HEALTH_TOKEN` | Yondr Ops' deep check (`GET /api/ops/health`); the same value goes into Ops |
+| `STAGING_TEST_PRIVATE_JWK` | Staging only: signs test sessions (`node scripts/make-staging-key.mjs`) |
+
+`npx wrangler secret put NAME` (staging: `--env staging`). Never in `wrangler.jsonc` (the check fails).
+
+## Develop
+
+```sh
+npm ci
+printf 'DEV_EMAIL="you@overyondr.com"\nOWNER_EMAILS="you@overyondr.com"\n' > .dev.vars
+npm run dev                      # http://localhost:8787 (local D1, R2, Durable Objects)
+```
+
+An `X-Dev-Email` header (or a `dev_as` cookie) acts as someone else, on localhost only.
+Checks: `npm run check` (bundle, syntax, Wrangler safety, additive SQL, CSP-clean HTML/JS, `innerHTML` only in the
+allow-listed files, no personal emails, secret scan, no licensed fonts, licences for the open fonts, shared copies,
+staging guard rails), `npm test`, `npm run deploy:dry`.
+
+## Staging
+
+**https://staging-builder.overyondrdev.com**: Worker `yondr-builder-staging` (`env.staging`), its own D1
+`yondr-builder-staging`, R2 `yondr-builder-staging`, its own `LIVE` Durable Object namespace, the Asset Library's
+staging twin, Workers AI capped at 50 calls a day, fictional people only, a red **STAGING · test data** ribbon.
+Everything staging-only is in `src/staging.js`, behind `STAGING = "1"` (`npm run check:staging` fails if production
+ever gets it).
+
+- **Test people** (`src/test-people.js`): Olive Owner (owner), Tess Templates (template admin), Sid Seller and Sara
+  Sales (members), Vic Viewer (a member who gets decks shared to view).
+- **Test sign-in**: `POST /__staging/test-login` (CI key, or a real owner: **Staging tools** → *Try it as someone
+  else*) sets a `yondr_test_session` cookie, signed with the staging key (`STAGING_TEST_JWK` /
+  `STAGING_TEST_PRIVATE_JWK`) and checked with the unchanged `src/yondr-session.js`.
+- `POST /__staging/reset` and `/__staging/fixture` need a CI key. In production every `/__staging/` path is a 404.
+- **The one owner step for the tests**: open https://staging-builder.overyondrdev.com/__staging/ signed in → **Create a
+  CI key** → GitHub → Settings → Secrets and variables → Actions → `STAGING_TEST_SESSION_KEY`.
+
+**End-to-end tests** (`e2e/`): `smoke.spec.mjs` (signed out → sign-in; a seller sees the shell and ribbon; roles;
+the live site refuses a test session). `STAGING_TEST_SESSION_KEY=… npm run e2e:staging`. The workflow
+`e2e-staging.yml` runs them after each staging deploy, on weekday mornings and on demand.
+
+## First deploy (once)
+
+1. D1 `yondr-builder` and `yondr-builder-staging` exist (ids in `wrangler.jsonc`); create R2 buckets `yondr-builder`
+   and `yondr-builder-staging` if they don't.
+2. Secrets: `OWNER_EMAILS`, `OPS_HEALTH_TOKEN` (production); `OWNER_EMAILS --env staging`; the staging key: run
+   `node scripts/make-staging-key.mjs` (writes a new public key into `wrangler.jsonc` and sets
+   `STAGING_TEST_PRIVATE_JWK` on staging; commit the `wrangler.jsonc` change).
+3. `npm run deploy:staging`, then `npm run deploy`. The custom domains `builder.overyondrdev.com` and
+   `staging-builder.overyondrdev.com` are attached by the deploy (routes in `wrangler.jsonc`). The schema is applied on
+   the first request.
+4. Platform wiring (other repositories): the portal card on overyondrdev.com and the host in `auth/src/pages.js`
+   `SITES` (overyondr-website-v1), the site in Yondr Ops (`src/checks.js` `GATE`, inventory, the health token, People &
+   roles), the feedback tool's project `builder`, and the handbook (portals guide, platform map, OPERATIONS §1).
+5. Check https://builder.overyondrdev.com signed out (→ sign-in page) and signed in.
+
+## Deploy
+
+Staging first: `CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=3fac6c19097c5692e17198cffa818085 npm run deploy:staging`,
+then the end-to-end tests. Live: the same with `npm run deploy` (checks, tests, `wrangler deploy`). After merging,
+deploy `main` to staging again. Roll back: Ops → Deploys, or Cloudflare → Workers → yondr-builder → Deployments.
+
+## Auto-fix
+
+Yondr Ops can fix objective bugs and build owner **Implement** requests through `autofix.yml`, `autofix-guard.yml` and
+`autofix-report.yml` (rules: overyondr-website-v1 docs/OPERATIONS.md §6.3; setup: `Overyondrdev/yondr-ops` README).
+**Never changed automatically** (`FORBIDDEN`, identical in both workflows): sign-in, routing and the CSP
+(`src/index.js`, `src/pages.js`, `src/router.js`, `src/auth.js`, the session copy), CSRF (`src/http.js`), the live
+rooms (`src/live.js`), `src/ops-roles.js`, `src/schema.js`, staging and its fictional people, the UI kit and brand type
+copies, `scripts/`, `e2e/`, Wrangler/CI config, dependencies and the tests of those areas. Nothing goes live without
+an owner's **Approve and publish** in Ops.
