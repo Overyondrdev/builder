@@ -56,24 +56,40 @@ function nav(el, { next, prev, first, last, exit }) {
     if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter', 'n'].includes(e.key)) { e.preventDefault(); next(); }
     else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'p'].includes(e.key)) { e.preventDefault(); prev(); }
     else if (e.key === 'Home') first(); else if (e.key === 'End') last();
-    else if (e.key === 'Escape' && exit) exit();
+    else if (e.key === 'Escape' && exit) {
+      // Escape leaves full screen first (most browsers do that themselves and never pass the key on); the next Escape
+      // goes back to the builder.
+      e.preventDefault();
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else exit();
+    }
   };
-  document.addEventListener('keydown', key);
+  document.addEventListener('keydown', key, true);
   let x0 = null;
   el.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
   el.addEventListener('touchend', (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) (dx < 0 ? next : prev)(); x0 = null; });
-  return () => document.removeEventListener('keydown', key);
+  return () => document.removeEventListener('keydown', key, true);
 }
+/** Show the Close button whenever the presentation isn't full screen (in full screen, Escape and the bar do it). */
+function trackFullscreen(main) {
+  const sync = () => main.querySelector('.pr-stage, .pv')?.classList.toggle('is-fs', !!document.fullscreenElement);
+  document.addEventListener('fullscreenchange', sync);
+  sync();
+  return () => document.removeEventListener('fullscreenchange', sync);
+}
+const closeBtn = () => html`<button type="button" class="pr-close" data-exit aria-label="Close and go back to the builder">${ICON.x}<span>Close</span></button>`;
 const fullscreen = (el) => { try { if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen(); } catch { /* not allowed */ } };
 
 // ------------------------------------------------------------------ chooser
 function chooser(main, ctx) {
-  render(main, html`<div class="page narrow pr-choose"><p class="eyebrow"><a href="/decks/${ctx.id}" data-link>${ctx.title}</a></p><h1>Present</h1>
+  render(main, html`<div class="page narrow pr-choose"><p class="eyebrow"><a href="/decks/${ctx.id}" data-link>${ICON.left} Back to the builder</a></p><h1>Present</h1>
     <ul class="pr-opts">
       <li><button type="button" class="pr-opt" data-here>${ICON.play}<strong>Present on this screen</strong><span>Full screen. Your notes stay hidden. Use this when your screen is mirrored.</span></button></li>
       <li><button type="button" class="pr-opt" data-presenter>${ICON.notes}<strong>Presenter view</strong><span>You see your notes, the next slide and a timer; the audience window shows only the slides. For a projector or second screen.</span></button></li>
       <li><button type="button" class="pr-opt" data-phone>${ICON.share}<strong>Use your phone for notes</strong><span>This screen shows the slides; your phone shows your notes and moves the slides. Works on any device.</span></button></li>
-    </ul><p class="muted sm">${ctx.slides.length} slides. Keys: → or Space for next, ← for back, Esc to stop.</p></div>`);
+    </ul><p class="muted sm">${ctx.slides.length} slides. Keys: → or Space for next, ← for back. Esc leaves full screen; Esc again goes back to the builder.</p></div>`);
+  const back = (e) => { if (e.key === 'Escape' && main.querySelector('.pr-choose')) { document.removeEventListener('keydown', back, true); location.href = `/decks/${ctx.id}`; } };
+  document.addEventListener('keydown', back, true);
+  main.addEventListener('click', () => document.removeEventListener('keydown', back, true), { once: true, capture: true });
   main.querySelector('[data-here]').addEventListener('click', () => audience(main, ctx, null, true));
   main.querySelector('[data-presenter]').addEventListener('click', () => presenter(main, ctx));
   main.querySelector('[data-phone]').addEventListener('click', () => {
@@ -86,6 +102,7 @@ function chooser(main, ctx) {
 // ------------------------------------------------------------------ audience view (this screen, or the audience window)
 function audience(main, ctx, channel, standalone = false) {
   render(main, html`<div class="pr-stage" data-stage tabindex="-1" aria-live="polite"><div class="pr-slide" data-slide></div>
+    ${standalone ? closeBtn() : ''}
     ${standalone ? html`<div class="pr-hud"><button type="button" class="icon-btn" data-prev aria-label="Previous slide">${ICON.left}</button><span data-count></span><button type="button" class="icon-btn" data-next aria-label="Next slide">${ICON.right}</button><button type="button" class="btn sm" data-exit>Stop</button></div>` : ''}</div>`);
   const stage = main.querySelector('[data-stage]');
   const box = main.querySelector('[data-slide]');
@@ -110,9 +127,10 @@ function audience(main, ctx, channel, standalone = false) {
   const off = standalone ? nav(stage, { next: () => show(ctx.cur + 1), prev: () => show(ctx.cur - 1), first: () => show(0), last: () => show(ctx.slides.length - 1), exit }) : () => {};
   main.querySelector('[data-next]')?.addEventListener('click', () => show(ctx.cur + 1));
   main.querySelector('[data-prev]')?.addEventListener('click', () => show(ctx.cur - 1));
-  main.querySelector('[data-exit]')?.addEventListener('click', exit);
-  if (standalone) stage.addEventListener('click', (e) => { if (!e.target.closest('.pr-hud')) show(ctx.cur + 1); });
-  return () => { off(); if (bc) bc.close(); if (t) t.end(); };
+  main.querySelectorAll('[data-exit]').forEach((b) => b.addEventListener('click', exit));
+  const fs = standalone ? trackFullscreen(main) : () => {};
+  if (standalone) stage.addEventListener('click', (e) => { if (!e.target.closest('.pr-hud, .pr-close')) show(ctx.cur + 1); });
+  return () => { off(); fs(); if (bc) bc.close(); if (t) t.end(); };
 }
 
 // ------------------------------------------------------------------ presenter view
@@ -157,7 +175,8 @@ function presenter(main, ctx) {
   main.querySelector('[data-prev]').addEventListener('click', () => show(ctx.cur - 1));
   main.querySelector('[data-smaller]').addEventListener('click', () => { notesSize = Math.max(12, notesSize - 2); notesEl.style.fontSize = `${notesSize}px`; });
   main.querySelector('[data-larger]').addEventListener('click', () => { notesSize = Math.min(36, notesSize + 2); notesEl.style.fontSize = `${notesSize}px`; });
-  const off = nav(main.querySelector('[data-pv]'), { next: () => show(ctx.cur + 1), prev: () => show(ctx.cur - 1), first: () => show(0), last: () => show(ctx.slides.length - 1) });
+  const leave = () => { t.end(); bc.postMessage({ type: 'end' }); if (audWin && !audWin.closed) audWin.close(); location.href = `/decks/${ctx.id}`; };
+  const off = nav(main.querySelector('[data-pv]'), { next: () => show(ctx.cur + 1), prev: () => show(ctx.cur - 1), first: () => show(0), last: () => show(ctx.slides.length - 1), exit: leave });
   main.querySelector('[data-pv]').focus();
   return () => { off(); clearInterval(clock); t.end(); bc.postMessage({ type: 'end' }); bc.close(); if (audWin && !audWin.closed) audWin.close(); };
 }
@@ -182,7 +201,7 @@ function screen(main, ctx, code) {
     <div class="pr-pair" data-pair><h1>Open this on your phone</h1><p>Sign in on your phone with your Yondr account and go to:</p><p class="pr-link">${location.host}/present/${ctx.id}?remote=<strong>${code}</strong></p>
       <p class="muted">Or open the deck on your phone, choose Present, then “Use your phone for notes” and enter <strong>${code}</strong>.</p>
       <div class="row"><button type="button" class="btn" data-copy>Copy the link</button><button type="button" class="btn ghost" data-skip>Start without the phone</button></div></div>
-    <div class="pr-hud"><span data-count></span><span class="muted sm" data-peer></span><button type="button" class="btn sm" data-exit>Stop</button></div></div>`);
+    ${closeBtn()}<div class="pr-hud"><span data-count></span><span class="muted sm" data-peer></span><button type="button" class="btn sm" data-exit>Stop</button></div></div>`);
   const stage = main.querySelector('[data-stage]');
   const t = timer(ctx);
   const show = (i) => { ctx.cur = Math.max(0, Math.min(ctx.slides.length - 1, i)); render(main.querySelector('[data-slide]'), raw(ctx.svg(ctx.cur, 's'))); main.querySelector('[data-count]').textContent = `${ctx.cur + 1} / ${ctx.slides.length}`; t.switchTo(ctx.cur); room.send({ type: 'at', i: ctx.cur }); };
@@ -195,8 +214,10 @@ function screen(main, ctx, code) {
   main.querySelector('[data-copy]').addEventListener('click', () => navigator.clipboard.writeText(link).then(() => toast('Link copied.')).catch(() => {}));
   main.querySelector('[data-skip]').addEventListener('click', () => { main.querySelector('[data-pair]').hidden = true; fullscreen(stage); });
   const exit = () => { t.end(); room.close(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); location.href = `/decks/${ctx.id}`; };
-  main.querySelector('[data-exit]').addEventListener('click', exit);
-  const off = nav(stage, { next: () => show(ctx.cur + 1), prev: () => show(ctx.cur - 1), first: () => show(0), last: () => show(ctx.slides.length - 1), exit });
+  main.querySelectorAll('[data-exit]').forEach((b) => b.addEventListener('click', exit));
+  const fsOff = trackFullscreen(main);
+  const off0 = nav(stage, { next: () => show(ctx.cur + 1), prev: () => show(ctx.cur - 1), first: () => show(0), last: () => show(ctx.slides.length - 1), exit });
+  const off = () => { off0(); fsOff(); };
   stage.focus();
   return () => { off(); room.close(); t.end(); };
 }
