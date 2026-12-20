@@ -1,5 +1,5 @@
 // Start a new deck: pick a template, then fill its customisable areas now (typed, or from a saved profile) or later.
-import { ICON, api, go, html, plural, render, showError, state } from './core.js';
+import { ICON, api, go, html, isAdmin, plural, render, showError, state } from './core.js';
 import { fieldsForm } from './fields-ui.js';
 import { thumbHtml } from './thumbs.js';
 
@@ -13,7 +13,12 @@ export async function renderNewDeck(main) {
       const list = templates.filter((t) => t.status === 'published');
       render(main.querySelector('.page'), html`<p class="eyebrow"><a href="/" data-link>Decks</a></p><h1>New deck</h1>
         <p class="lede">Choose the template to start from.</p>
-        ${list.length ? html`<ul class="tpl-grid">${list.map((t) => html`<li><a class="tpl-card" href="/new?template=${t.id}" data-link><span class="deck-thumb" data-tthumb="${t.id}"><span class="thumb-ph"></span></span><strong>${t.name}</strong><span class="muted sm">${t.description || `${plural(t.slide_count, 'slide')}`}</span></a></li>`)}</ul>` : html`<p class="muted">No templates are published yet.</p>`}`);
+        ${list.length ? html`<ul class="tpl-grid">${list.map((t) => html`<li><a class="tpl-card" href="/new?template=${t.id}" data-link><span class="deck-thumb" data-tthumb="${t.id}"><span class="thumb-ph"></span></span><strong>${t.name}</strong><span class="muted sm">${t.description || `${plural(t.slide_count, 'slide')}`}</span></a></li>`)}</ul>`
+          : isAdmin() ? html`<div class="empty"><h2>No templates yet</h2>
+              ${templates.some((t) => t.conversion === 'pending') ? html`<p>Your uploaded deck is being made editable. It appears here once it’s ready and published.</p><p><a class="btn" href="/templates" data-link>See templates</a></p>`
+                : templates.some((t) => t.status === 'draft') ? html`<p>A template is ready to review. Publish it and it appears here for everyone.</p><p><a class="btn primary" href="/templates" data-link>Review templates</a></p>`
+                : html`<p>Every deck starts from a template. Upload the master deck (PowerPoint or PDF) and it appears here once it’s published.</p><p><a class="btn primary" href="/templates/new" data-link>Upload the first template</a></p>`}</div>`
+          : html`<div class="empty"><h2>No templates yet</h2><p>Every deck starts from a Yondr template. The marketing team is adding the first one; you’ll be able to start a deck here as soon as it’s published.</p></div>`}`);
       for (const el of main.querySelectorAll('[data-tthumb]')) api(`templates/${el.dataset.tthumb}`).then((r) => { const s = r.deck.slides.find((x) => !x.internal && !x.skip); if (s) render(el, thumbHtml(s, r.deck)); }).catch(() => {});
       return;
     }
