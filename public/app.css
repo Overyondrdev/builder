@@ -397,3 +397,19 @@ body.is-present .pr-choose, body.is-present .page { background: var(--y-bg); min
 .pr-close:focus-visible { outline: 3px solid rgb(218 255 107 / .9); outline-offset: 2px; }
 .pr-stage.is-fs .pr-close { display: none; }
 .pr-stage:not(.is-fs) .pr-hud { opacity: .85; }
+
+/* Blank slides and the deck's styles (owner, 20 Dec 2026) */
+.blank-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
+.blank-pick { display: grid; gap: 6px; width: 100%; padding: 8px; border: 1px solid var(--y-hair); border-radius: var(--y-r-card); background: var(--y-surface); text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.blank-pick:hover { border-color: var(--y-moss); }
+.blank-pick:focus-visible { outline: 3px solid rgb(218 255 107 / .9); outline-offset: 2px; }
+.style-list { display: grid; gap: 6px; margin: 8px 0 16px; }
+.style-pick { display: grid; gap: 2px; width: 100%; padding: 10px 12px; border: 1px solid var(--y-hair); border-radius: 10px; background: var(--y-surface); text-align: left; cursor: pointer; color: var(--y-head); }
+.style-pick:hover { border-color: var(--y-moss); background: var(--y-tint-lichen, #f3f9e0); }
+.style-pick:focus-visible { outline: 3px solid rgb(218 255 107 / .9); }
+.sp-name { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--y-moss); }
+.sp-sample { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.2; }
+.blank-grid { max-height: none; overflow: visible; }
+/* "Add slide" stays in view at the bottom of the slide strip */
+.rail-add { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 -10px 12px var(--y-surface); }
+.ed-rail { padding-bottom: 10px; }

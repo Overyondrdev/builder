@@ -11,7 +11,7 @@ function fixtureDeck() {
   return {
     v: 1, size: { w: 720, h: 405 }, fonts: ['Inter Tight'], palette: ['#1C300B', '#DAFF6B', '#FFFFFF'],
     fields: [{ key: 'school', label: 'School', type: 'text', sample: '[School]' }, { key: 'photo_kids', label: 'Photo: kids', type: 'image', sample: 'INSERT XX photo: kids' }, { key: 'state', label: 'State', type: 'text', sample: '[State]' }],
-    media: {},
+    media: { mtplbg: { w: 1920, h: 1080, mime: 'image/jpeg' } },
     slides: [
       { id: 's1', source: 's1', name: 'Title', internal: false, skip: false, notes: 'Say hello', bg: { color: '#1C300B', image: null }, elements: [
         { id: 'bg1', type: 'shape', shape: 'rect', x: 0, y: 300, w: 720, h: 105, rot: 0, alpha: 1, design: true, fill: { color: '#DAFF6B', alpha: 1 }, stroke: null },
@@ -106,6 +106,23 @@ test('decks: create from a template with values, open, save; design elements sta
   const s1b = structuredClone((await call(env, worker, `/api/decks/${id}`, { as: STAFF })).data.deck.slides[0]); s1b.elements = s1b.elements.filter((e) => e.id !== 'bg1');
   await call(env, worker, `/api/decks/${id}`, { method: 'PATCH', as: STAFF, body: { slides: { s1: s1b } } });
   assert.ok((await call(env, worker, `/api/decks/${id}`, { as: STAFF })).data.deck.slides[0].elements.some((e) => e.id === 'bg1'));
+});
+
+test('decks: blank slides are the person\'s own; non-template slides can\'t borrow the template\'s artwork', async () => {
+  const { env, tid } = await published();
+  const id = (await call(env, worker, '/api/decks', { method: 'POST', as: STAFF, body: { template_id: tid } })).data.id;
+  const d = (await call(env, worker, `/api/decks/${id}`, { as: STAFF })).data;
+  const t = structuredClone(d.deck.slides[0].elements.find((e) => e.id === 'title'));
+  const blank = { id: 'sblank', name: 'Blank (off-black)', blank: 'dark', added: true, bg: { color: '#202020', image: { media: 'mtplbg' } }, elements: [{ ...t, id: 'eb1', x: 48, y: 40 }, { ...t, id: 'eb2', x: 48, y: 200 }] };
+  const copy = { id: 'scopy', name: 'Sneaky', added: true, bg: { color: '#FFFFFF', image: { media: 'mtplbg', crop: { l: 0, t: 0, r: 0, b: 0 } } }, elements: [] };
+  const r = await call(env, worker, `/api/decks/${id}`, { method: 'PATCH', as: STAFF, body: { slides: { sblank: blank, scopy: copy }, order: [...d.deck.slides.map((s) => s.id), 'sblank', 'scopy'] } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const after = (await call(env, worker, `/api/decks/${id}`, { as: STAFF })).data.deck.slides;
+  const b = after.find((s) => s.id === 'sblank');
+  assert.equal(b.blank, 'dark');
+  assert.deepEqual(b.bg, { color: '#202020' }, 'a blank slide is a plain colour');
+  assert.equal(b.elements.length, 2, 'its text boxes are kept');
+  assert.ok(!after.find((s) => s.id === 'scopy').bg.image, 'the template\'s artwork is not used on a slide outside the template');
 });
 
 test('decks: a slide someone else changed comes back as a conflict, nothing of it written', async () => {

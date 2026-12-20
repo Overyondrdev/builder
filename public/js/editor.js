@@ -4,6 +4,7 @@
 import { $, ICON, api, avatar, confirmDialog, debounce, esc, fmtAgo, go, html, loadFonts, mediaUrl, nameOf, openDialog, closeX, promptDialog, render, showError, state, toast, isAdmin } from './core.js';
 import { slideSvg, layoutText, resetMeasure, textRoom } from './shared/render.js';
 import { checkDeck, applySuggestion } from './shared/voice.js';
+import { brandKit, blankSlide, brandCheck, styledText } from './shared/brand.js';
 import { detailsPanel, fieldSlides, filled } from './fields-ui.js';
 import { pickPicture } from './library-ui.js';
 import { thumbHtml } from './thumbs.js';
@@ -56,7 +57,7 @@ class Editor {
   async start() {
     await loadFonts(this.deck);
     resetMeasure();
-    api(`templates/${this.meta.template_id}`).then((r) => { this.tpl = r.deck; this.drawBadges(); if (this.panel === 'voice') this.drawVoice(); }).catch(() => { this.tpl = { slides: [], media: {} }; this.drawBadges(); });
+    api(`templates/${this.meta.template_id}`).then((r) => { this.tpl = r.deck; this.kit = brandKit(r.deck); this.drawStage(); this.drawBadges(); if (this.panel === 'voice') this.drawVoice(); }).catch(() => { this.tpl = { slides: [], media: {} }; this.drawBadges(); });
     api('profiles').then((r) => { state.profiles = r.profiles; if (this.panel === 'customize') this.drawPanel(); }).catch(() => {});
     this.layout();
     this.drawAll();
@@ -82,12 +83,16 @@ class Editor {
   el(id) { return this.slide()?.elements.find((e) => e.id === id); }
   /** From the template (its place and style are locked; only its words change). */
   fromTemplate(el, s = this.slide()) {
-    if (el.design) return true;
+    if (el.design || el.role === 'brand') return true; // the wordmark, rule and copyright line stay put
+    if (s.blank) return false; // a blank slide is the person's own
     const ts = this.tpl?.slides?.find((x) => x.id === (s.source || s.id));
     return ts ? ts.elements.some((t) => t.id === el.id) : el.type === 'text';
   }
   /** What a person added (pictures, tables, charts) can move and resize; template content and text can't. */
-  movable(el) { return !this.readOnly && el.type !== 'text' && !this.fromTemplate(el); }
+  movable(el) { return !this.readOnly && !this.fromTemplate(el) && (el.type !== 'text' || !!this.slide().blank); }
+  /** The kit for this deck (from its template; the deck itself until the template has loaded). */
+  brand() { return this.kit || (this.kit = brandKit(this.tpl && this.tpl.slides?.length ? this.tpl : this.deck)); }
+  tone(s = this.slide()) { return s.blank || (s.bg?.color && !s.bg?.image && isDark(s.bg.color) ? 'dark' : 'light'); }
   track(kind, extra = {}) { this.events.push({ kind, slide: extra.slide || this.slide()?.source || this.slide()?.id, element: extra.element || null, detail: extra.detail || null }); if (kind === 'open') this.queueSave(); }
   missing() {
     const used = this.usedFields();
@@ -127,9 +132,11 @@ class Editor {
             <button type="button" class="icon-btn" data-undo aria-label="Undo" title="Undo (Ctrl+Z)">${ICON.undo}</button>
             <button type="button" class="icon-btn" data-redo aria-label="Redo" title="Redo (Ctrl+Shift+Z)">${ICON.redo}</button>
             <span class="sep"></span>
+            <button type="button" class="btn sm ghost" data-insert="text" data-blank-only hidden>${ICON.text}<span>Text</span></button>
             <button type="button" class="btn sm ghost" data-insert="image">${ICON.image}<span>Picture</span></button>
             <button type="button" class="btn sm ghost" data-insert="table">${ICON.table}<span>Table</span></button>
             <button type="button" class="btn sm ghost" data-insert="chart">${ICON.chart}<span>Chart</span></button>
+            <span class="sep"></span><button type="button" class="btn sm" data-brand-check title="Correct this slide to the deck’s brand: type, sizes, colours and spacing">${ICON.spark}<span>Brand check</span></button>
             <span class="grow"></span><span class="muted sm" data-slide-note></span></div>`}
           <div class="ed-stage-wrap" data-wrap><div class="ed-stage" data-stage><div class="ed-svg" data-svg></div><div class="ed-ov" data-ov></div><div class="ed-guides" data-guides></div></div></div>
           <div class="ed-notes"><label for="notes" class="sm"><strong>Speaker notes</strong> <span class="muted">· only you see these when presenting; they export with the deck</span></label>
@@ -190,6 +197,7 @@ class Editor {
     this.drawOverlay();
     const note = this.main.querySelector('[data-slide-note]');
     if (note) note.textContent = s.internal ? 'Rep-only slide: never presented or exported' : s.skip ? 'Skipped: not presented or exported' : '';
+    this.main.querySelectorAll('[data-blank-only]').forEach((b) => { b.hidden = !s.blank; });
   }
   overflows(el, s = this.slide()) {
     if (!el.text) return false;
@@ -201,6 +209,7 @@ class Editor {
     const W = this.deck.size.w, H = this.deck.size.h;
     const pct = (v, of) => `${(v / of) * 100}%`;
     const boxes = s.elements.map((el) => {
+      if (el.role === 'brand') return ''; // the brand furniture isn't edited
       const editableText = !!(el.text || el.type === 'table') && !this.readOnly;
       const movable = this.movable(el);
       const slot = el.type === 'image' && el.field;
@@ -288,13 +297,17 @@ class Editor {
   drawInsert() {
     render(this.$panel, html`<header class="pn-head"><h2>Add to this slide</h2></header>
       ${this.readOnly ? html`<p class="muted">This deck is view only.</p>` : html`<div class="ins-grid">
+        ${this.slide()?.blank ? html`<button type="button" class="ins" data-insert="text">${ICON.text}<strong>Text box</strong><span>Body text in the deck’s type</span></button>` : ''}
         <button type="button" class="ins" data-insert="image">${ICON.image}<strong>Picture</strong><span>From the Yondr Asset Library</span></button>
         <button type="button" class="ins" data-insert="table">${ICON.table}<strong>Table</strong><span>Rows and columns in the deck’s style</span></button>
         <button type="button" class="ins" data-insert="chart">${ICON.chart}<strong>Chart</strong><span>Bar, line or pie in brand colours</span></button></div>
+        ${this.slide()?.blank ? html`<h3 class="h3">From the other slides</h3><p class="muted sm">The deck’s own text styles, in the right colours for this background.</p>
+          <ul class="plain style-list">${this.brand().styles.map((st) => html`<li><button type="button" class="style-pick" data-add-style="${st.id}"><span class="sp-name">${st.name}</span><span class="sp-sample" data-font="${st.font}" data-size="${Math.min(26, st.size)}" data-weight="${st.weight}" data-caps="${st.caps ? 1 : 0}">${st.sample || st.name}</span></button></li>`)}</ul>` : ''}
         <h3 class="h3">This slide</h3>
-        <div class="stack"><button type="button" class="btn sm" data-dup-slide>${ICON.copy} Duplicate slide</button>
+        <div class="stack"><button type="button" class="btn sm" data-brand-check>${ICON.spark} Brand check</button><button type="button" class="btn sm" data-dup-slide>${ICON.copy} Duplicate slide</button>
           <button type="button" class="btn sm" data-skip-slide>${this.slide()?.skip ? ICON.eye : ICON.eyeOff} ${this.slide()?.skip ? 'Include this slide' : 'Skip this slide'}</button></div>
-        <p class="muted sm">Click any text on the slide to change it. The template’s layout stays in place so the deck stays on brand; pictures, tables and charts go in open areas.</p>`}`);
+        <p class="muted sm">${this.slide()?.blank ? 'A blank slide in the deck’s look: write the eyebrow and headline, then add what you need. Brand check tidies it to the brand.' : 'Click any text on the slide to change it. The template’s layout stays in place so the deck stays on brand; pictures, tables and charts go in open areas.'}</p>`}`);
+    this.$panel.querySelectorAll('[data-font]').forEach((x) => { x.style.fontFamily = `"${x.dataset.font}"`; x.style.fontSize = `${x.dataset.size}px`; x.style.fontWeight = x.dataset.weight; if (x.dataset.caps === '1') x.style.textTransform = 'uppercase'; });
   }
 
   drawInspector() {
@@ -397,6 +410,8 @@ class Editor {
         return;
       }
       if (d.insert) { await this.insert(d.insert); return; }
+      if (d.addStyle) { this.insertStyle(d.addStyle); return; }
+      if ('brandCheck' in d) { this.runBrandCheck(); return; }
       if ('undo' in d) return this.undo();
       if ('redo' in d) return this.redo();
       if ('addSlide' in d) return this.addSlideDialog();
@@ -818,6 +833,37 @@ class Editor {
     }
     return null;
   }
+  /** Add text in one of the deck's styles (a blank slide only). */
+  insertStyle(id) {
+    const s = this.slide();
+    if (!s.blank) return;
+    const kit = this.brand();
+    const st = kit.styles.find((x) => x.id === id);
+    if (!st) return;
+    const w = Math.min(kit.margin.right - kit.margin.x, Math.max(140, (st.sample || '').length * st.size * 0.55));
+    const h = st.size * 1.3;
+    const spot = this.freeSpot(w, h);
+    if (!spot) { toast('There’s no open area left on this slide.', { error: true }); return; }
+    const el = styledText(kit, st, this.tone(), { x: spot.x, y: spot.y, w: Math.max(w, spot.w), h }, st.sample || st.name);
+    this.pushUndo();
+    s.elements.push(el);
+    this.track('element.add', { element: el.id, detail: { type: 'text', style: st.name } });
+    this.changed();
+    this.select(el.id);
+    setTimeout(() => this.editText(el), 30);
+  }
+  /** Correct the slide to the deck's brand; template content is never touched. */
+  runBrandCheck() {
+    if (this.editing) this.finishText();
+    const s = this.slide();
+    const r = brandCheck(s, this.brand(), this.deck, (el) => this.fromTemplate(el, s));
+    if (!r.changed) { toast('On brand. Nothing to fix on this slide.'); return; }
+    this.pushUndo();
+    s.elements = r.slide.elements;
+    this.track('brand.check', { detail: { fixes: r.fixes.length } });
+    this.changed();
+    toast(`Brand check: ${r.fixes.join('; ')}.`, { action: 'Undo', onAction: () => this.undo(), ms: 9000 });
+  }
   async replaceImage() {
     const el = this.el(this.sel);
     if (!el || el.type !== 'image') return;
@@ -846,7 +892,11 @@ class Editor {
     const s = this.slide();
     const st = this.bodyStyle();
     let el;
-    if (kind === 'image') {
+    if (kind === 'text') {
+      if (!s.blank) { toast('Text boxes go on blank slides. On template slides, click the text to change it.'); return; }
+      const kit = this.brand();
+      el = styledText(kit, kit.body, this.tone(), { x: kit.margin.x, y: 140, w: 320, h: kit.body.size * 3.6 }, 'Your text');
+    } else if (kind === 'image') {
       const pic = await pickPicture();
       if (!pic) return;
       const ar = pic.w && pic.h ? pic.w / pic.h : 1.5;
@@ -874,6 +924,7 @@ class Editor {
     this.track(kind === 'image' ? 'image.insert' : 'element.add', { element: el.id, detail: { type: kind } });
     this.changed();
     this.select(el.id);
+    if (kind === 'text') setTimeout(() => this.editText(el), 30);
   }
   tableOp(op) {
     const el = this.el(this.sel);
@@ -991,10 +1042,28 @@ class Editor {
     const srcDeck = this.tpl && this.tpl.slides.length ? this.tpl : this.deck;
     const src = srcDeck.slides.filter((s) => !s.internal);
     const { dlg, close } = openDialog(html`<div class="dlg"><header class="dlg-head"><h2 id="as-h">Add a slide</h2>${closeX}</header>
-      <p class="muted sm">New slides come from this deck’s template, so they match its design. “Blank” keeps the design and clears the content for you to write.</p>
+      <h3 class="h3">Start blank</h3>
+      <ul class="layout-grid blank-grid">${['light', 'dark'].map((tone) => html`<li class="layout"><button type="button" class="blank-pick" data-blank="${tone}"><span class="deck-thumb">${thumbHtml(blankSlide(this.brand(), tone, this.deck.size), this.deck, this.values)}</span>
+        <strong class="sm">${tone === 'dark' ? 'Off-black' : 'Off-white'}</strong><span class="muted sm">An eyebrow and a headline in the deck’s type; add text, pictures, tables and charts.</span></button></li>`)}</ul>
+      <h3 class="h3">From the template</h3>
+      <p class="muted sm">These match the deck’s design. “Blank” keeps the design and clears the content for you to write.</p>
       <ul class="layout-grid">${src.map((s, k) => html`<li class="layout"><span class="deck-thumb">${thumbHtml(s, srcDeck, this.values)}</span><strong class="sm">${s.name}</strong>
         <span class="row"><button type="button" class="btn sm" data-add="${k}">Add as is</button><button type="button" class="btn sm ghost" data-add-blank="${k}">Add blank</button></span></li>`)}</ul></div>`, { wide: true, labelledBy: 'as-h' });
     dlg.addEventListener('click', (e) => {
+      const bl = e.target.closest('[data-blank]');
+      if (bl) {
+        const ns = blankSlide(this.brand(), bl.dataset.blank, this.deck.size);
+        this.pushUndo();
+        this.deck.slides.splice(this.cur + 1, 0, ns);
+        this.cur += 1;
+        this.track('slide.add', { slide: null, detail: { blank: bl.dataset.blank } });
+        this.orderDirty = true;
+        this.changed(true);
+        close();
+        this.panel = 'insert';
+        this.drawPanel();
+        return;
+      }
       const b = e.target.closest('[data-add],[data-add-blank]');
       if (!b) return;
       const s = src[Number(b.dataset.add ?? b.dataset.addBlank)];

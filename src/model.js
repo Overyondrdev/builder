@@ -15,7 +15,7 @@ export const newId = (prefix = '', n = 12) => {
 };
 export const now = () => new Date().toISOString();
 
-const SLIDE_KEYS = ['id', 'source', 'name', 'internal', 'skip', 'notes', 'bg', 'elements', 'rev', 'added'];
+const SLIDE_KEYS = ['id', 'source', 'name', 'internal', 'skip', 'notes', 'bg', 'elements', 'rev', 'added', 'blank'];
 /** A deck/template body as stored: only known keys, bounded. */
 export function cleanDeck(d) {
   if (!d || typeof d !== 'object' || !Array.isArray(d.slides)) throw bad('That isn’t a deck.');
@@ -52,6 +52,7 @@ export function cleanSlide(s) {
   o.notes = String(o.notes || '').slice(0, 20000);
   o.internal = !!o.internal;
   o.skip = !!o.skip;
+  if (o.blank !== undefined) { if (o.blank === 'light' || o.blank === 'dark') o.bg = { color: /^#[0-9A-F]{6}$/i.test(o.bg?.color || '') ? o.bg.color : o.blank === 'dark' ? '#1E1E1E' : '#F5F6EE' }; else delete o.blank; }
   if (o.elements.length > 400) throw bad('A slide has too many items.');
   return o;
 }

@@ -211,7 +211,11 @@ export async function saveDeck(env, user, id, b) {
       if (s === null) { if (cur) slides.delete(sid); continue; }
       const clean = cleanDeck({ slides: [s] }).slides[0];
       if (cur && Number(s.rev || 0) !== Number(cur.rev || 0)) { conflicts.push({ id: sid, theirs: cur }); continue; }
-      const locked = enforceDesign(clean, tplSlides.get(clean.source || sid), cur);
+      const tplSlide = tplSlides.get(clean.source || sid);
+      // A slide that isn't from the template can't borrow the template's artwork as its background (it would be an
+      // unlocked copy of a designed page).
+      if (!tplSlide && clean.bg?.image && tpl?.media?.[clean.bg.image.media]) clean.bg = { color: clean.bg.color || '#FFFFFF' };
+      const locked = enforceDesign(clean, tplSlide, cur);
       locked.rev = (cur?.rev || 0) + 1;
       slides.set(sid, locked);
     }
