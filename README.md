@@ -51,6 +51,26 @@ The deck document format is in [docs/MODEL.md](docs/MODEL.md).
   included it once reps record outcomes (won/lost, amount, CRM opportunity ID; `deck_outcomes`). `GET
   /api/insights.csv` gives one row per deck to join with sales data by CRM ID. Events: `events` (`src/events.js`).
 
+## Brand-safe editing and the audience details
+
+Owner, 20 Dec 2026: people fill in the details simply, skip slides they won't use, and can never cover the design.
+
+- **Template content is locked in place.** Every element that comes from the template keeps its position and style;
+  only its words change. The Worker enforces it on every save (`enforceDesign` in `src/model.js`): template elements
+  are restored if moved, restyled or removed, and a new free text box is refused (one saved before this rule is kept).
+  People add pictures, tables and charts, only in open areas (`freeSpot`/`coversTemplate` in the editor), and those
+  move and resize.
+- **Click to type.** Clicking text puts the caret where you clicked; Tab moves to the next text, Escape finishes.
+  Text may use the free space below its box (`textRoom` in `public/js/shared/render.js`), then shrinks to 80 % at most;
+  if it still doesn't fit, the extra lines aren't drawn, the box is flagged "Too long for this space", and presenting
+  and exporting wait until it is shortened. The same renderer draws the editor, presenting and every export.
+- **Details, not a long form.** Starting a deck asks only for the few details used across the deck (`keyFields`: on
+  the first slide or on two slides or more), with **Skip for now**. In the editor, each empty detail is a yellow mark
+  on its slide: click it to fill it right there (it fills every slide that uses it). The **Details** panel lists the
+  slides that still need something, one slide at a time, with **Leave this slide out**. Before presenting or
+  exporting, slides still missing details are listed with **Fill in** or **Leave out**; nothing goes out with a
+  placeholder (the Worker's gate returns which shown slides need each detail).
+
 ## Templates from a PDF
 
 A PDF has no text boxes, so it can't be converted in the browser like a PowerPoint. An owner or template manager
@@ -71,7 +91,7 @@ dependency of the app):
    Each line is painted out of the picture with the colour around it (placeholder highlights too, including where they
    wrap), so the picture becomes the design layer.
 2. `node scripts/pdf-template/finish.mjs out/`: slide names, rep-only slides, the areas to customise, fonts, palette.
-3. Upload the pictures and `deck.json` to the pending template (owner's go-ahead for the production write), then the
+3. `node scripts/pdf-template/publish.mjs <templateId> out/ [--env staging | --local]` uploads the pictures and `deck.json` to the pending template (owner's go-ahead for the production write), then the
    template manager reviews it on its page and publishes. PDFs have no speaker notes; add them in a deck or ask for
    them to be copied from a source.
 

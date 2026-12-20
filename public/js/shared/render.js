@@ -50,15 +50,24 @@ export function layoutText(text, w, h, opts = {}) {
   if (!text || !text.paras) return { lines: [], height: 0, scale: 1 };
   let scale = 1;
   let res = flow(text, w, scale, opts);
+  let overflow = false;
   if (text.fit === 'shrink') {
     const avail = h - text.inset[1] - text.inset[3];
     while (res.height > avail + 0.5 && scale > 0.4) { scale -= 0.05; res = flow(text, w, scale, opts); }
+  } else if (opts.room) {
+    // Brand protection: text may use the free space below its box (opts.room, from textRoom), then shrinks a little
+    // (to 80 % at most); if it still doesn't fit it is flagged, never spread over the design.
+    const avail = opts.room - (text.inset || [0, 3.6, 0, 3.6])[1] - (text.inset || [0, 3.6, 0, 3.6])[3];
+    while (res.height > avail + 0.5 && scale > 0.8) { scale = Math.round((scale - 0.025) * 1000) / 1000; res = flow(text, w, scale, opts); }
+    overflow = res.height > avail + 0.5;
+    // Never drawn over the design: lines past the room are left out (the editor flags it; export waits for a fix).
+    if (overflow) res = { ...res, lines: res.lines.filter((l) => l.y + l.h <= avail + 0.5) };
   }
   const [, top, , bottom] = text.inset || [7.2, 3.6, 7.2, 3.6];
   const free = h - top - bottom - res.height;
   const dy = text.anchor === 'm' ? top + free / 2 : text.anchor === 'b' ? top + free : top;
   for (const line of res.lines) { line.y += dy; for (const p of line.pieces) p.baseline += dy; for (const d of line.deco) d.y += dy; }
-  return { ...res, scale };
+  return { ...res, scale, overflow };
 }
 
 function flow(text, boxW, scale, opts) {
@@ -185,8 +194,26 @@ export function displayList(slide, deck, opts = {}) {
   items.push({ kind: 'path', d: `M0 0H${deck.size.w}V${deck.size.h}H0Z`, fill: { color: bg.color || '#FFFFFF', alpha: 1, gradient: bg.gradient || null }, el: null, tf: null });
   if (bg.image) items.push({ kind: 'image', media: bg.image.media, crop: bg.image.crop, x: 0, y: 0, w: deck.size.w, h: deck.size.h, radius: 0, alpha: 1, el: null, tf: null });
   const dark = luminance(bg.color || '#FFFFFF') < 0.45 || !!bg.image;
-  for (const el of slide.elements) items.push(...elementItems(el, deck, { ...opts, dark }));
+  for (const el of slide.elements) items.push(...elementItems(el, deck, { ...opts, dark, room: textRoom(slide, el, deck) }));
   return items;
+}
+
+/**
+ * How tall a top-anchored text box may grow: down to the next element below it that it overlaps horizontally (or
+ * the slide's bottom margin). Boxes anchored to the middle or bottom, and text inside shapes with a fill, keep their
+ * own height. Used by every renderer, so the editor, presenting and exports agree.
+ */
+export function textRoom(slide, el, deck) {
+  if (!el.text || (el.text.anchor && el.text.anchor !== 't') || el.fill || el.rot) return 0;
+  let limit = deck.size.h - 14;
+  const bottom = el.y + el.h;
+  for (const o of slide.elements) {
+    if (o === el || o.type === 'shape' && !o.text) continue;
+    if (o.x >= el.x + el.w - 1 || o.x + o.w <= el.x + 1) continue;
+    if (o.y < bottom - 1) continue;
+    limit = Math.min(limit, o.y - 4);
+  }
+  return Math.max(el.h, limit - el.y);
 }
 
 export function elementItems(el, deck, opts = {}) {
@@ -199,7 +226,7 @@ export function elementItems(el, deck, opts = {}) {
         for (const p of el.paths || []) out.push({ kind: 'path', d: scalePath(p.d, el.w, el.h), fill: p.fill ? el.fill : null, stroke: p.stroke ? el.stroke : null, alpha, el: el.id, tf });
       } else out.push({ kind: 'path', d: shapePath(el), fill: el.shape === 'line' ? null : el.fill, stroke: el.stroke, alpha, el: el.id, tf });
     }
-    if (el.text) out.push({ kind: 'text', layout: layoutText(el.text, el.w, el.h, opts), alpha, el: el.id, tf });
+    if (el.text) out.push({ kind: 'text', layout: layoutText(el.text, el.w, el.h, el.type === 'text' ? opts : { ...opts, room: 0 }), alpha, el: el.id, tf });
   } else if (el.type === 'image') {
     const userImage = el.field && opts.values && opts.values[el.field] && opts.values[el.field].media;
     const media = userImage || el.media;

@@ -88,9 +88,22 @@ test('decks: create from a template with values, open, save; design elements sta
   assert.equal(title.text.paras[0].runs[0].t, 'A phone free program for ', 'their text can change');
   assert.equal(title.text.paras[0].runs[1].field, 'school', 'fields survive');
   assert.equal(after.elements.find((e) => e.id === 'bg1').fill.color, '#DAFF6B', 'design styling is restored');
-  assert.equal(after.elements.find((e) => e.id === 'body').x, 100, 'content moves');
+  assert.equal(after.elements.find((e) => e.id === 'body').x, 36, 'template text keeps its place too (only its words change)');
+  // People can add pictures, but not a free text box over the design
+  const s1c = structuredClone(after);
+  s1c.elements.push({ id: 'enew1', type: 'text', x: 10, y: 10, w: 200, h: 40, rot: 0, alpha: 1, design: false, text: structuredClone(title.text) });
+  s1c.elements.push({ id: 'enew2', type: 'image', x: 400, y: 200, w: 100, h: 80, rot: 0, alpha: 1, design: false, media: 'mx', crop: { l: 0, t: 0, r: 0, b: 0 }, radius: 0 });
+  await call(env, worker, `/api/decks/${id}`, { method: 'PATCH', as: STAFF, body: { slides: { s1: s1c } } });
+  const after2 = (await call(env, worker, `/api/decks/${id}`, { as: STAFF })).data.deck.slides[0];
+  assert.ok(!after2.elements.some((e) => e.id === 'enew1'), 'a new free text box is refused');
+  const pic = after2.elements.find((e) => e.id === 'enew2');
+  assert.ok(pic, 'a new picture is kept');
+  // ...and what people add can move
+  const s1d = structuredClone(after2); s1d.elements.find((e) => e.id === 'enew2').x = 450;
+  await call(env, worker, `/api/decks/${id}`, { method: 'PATCH', as: STAFF, body: { slides: { s1: s1d } } });
+  assert.equal((await call(env, worker, `/api/decks/${id}`, { as: STAFF })).data.deck.slides[0].elements.find((e) => e.id === 'enew2').x, 450, 'added content moves');
   // Deleting a design element puts it back
-  const s1b = structuredClone(after); s1b.elements = s1b.elements.filter((e) => e.id !== 'bg1');
+  const s1b = structuredClone((await call(env, worker, `/api/decks/${id}`, { as: STAFF })).data.deck.slides[0]); s1b.elements = s1b.elements.filter((e) => e.id !== 'bg1');
   await call(env, worker, `/api/decks/${id}`, { method: 'PATCH', as: STAFF, body: { slides: { s1: s1b } } });
   assert.ok((await call(env, worker, `/api/decks/${id}`, { as: STAFF })).data.deck.slides[0].elements.some((e) => e.id === 'bg1'));
 });
@@ -143,6 +156,7 @@ test('export and present need every field on a shown slide; internal and skipped
   const r = await call(env, worker, `/api/decks/${id}/export`, { method: 'POST', as: STAFF, body: { format: 'pptx' } });
   assert.equal(r.status, 422);
   assert.deepEqual(r.data.missing.map((m) => m.key).sort(), ['photo_kids', 'school'], 'the skipped slide’s [State] is not required');
+  for (const m of r.data.missing) assert.ok(m.slides.length >= 1 && m.slides.every((sl) => sl.id && sl.n >= 1), 'each missing detail says which shown slides need it');
   await call(env, worker, `/api/decks/${id}`, { method: 'PATCH', as: STAFF, body: { values: { school: 'Lincoln High', photo_kids: { media: 'mabc', w: 10, h: 10 } } } });
   const ok = await call(env, worker, `/api/decks/${id}/export`, { method: 'POST', as: STAFF, body: { format: 'pptx' } });
   assert.equal(ok.status, 200);

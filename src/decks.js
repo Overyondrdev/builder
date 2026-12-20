@@ -211,7 +211,7 @@ export async function saveDeck(env, user, id, b) {
       if (s === null) { if (cur) slides.delete(sid); continue; }
       const clean = cleanDeck({ slides: [s] }).slides[0];
       if (cur && Number(s.rev || 0) !== Number(cur.rev || 0)) { conflicts.push({ id: sid, theirs: cur }); continue; }
-      const locked = enforceDesign(clean, tplSlides.get(clean.source || sid));
+      const locked = enforceDesign(clean, tplSlides.get(clean.source || sid), cur);
       locked.rev = (cur?.rev || 0) + 1;
       slides.set(sid, locked);
     }
@@ -305,12 +305,24 @@ export async function shareDeck(env, user, id, b) {
  * Before an export or a presentation: every customisable area on a slide that will be shown must be filled.
  * Returns { ok, missing: [{ key, label }] }; on ok, records the event.
  */
+/** The shown slides that use a field: [{ id, n (position among shown slides), name }]. */
+function slidesUsing(deck, key) {
+  const out = [];
+  let n = 0;
+  for (const s of deck.slides) {
+    if (s.internal || s.skip) continue;
+    n++;
+    if (JSON.stringify(s.elements).includes(`"field":${JSON.stringify(key)}`)) out.push({ id: s.id, n, name: s.name || '' });
+  }
+  return out;
+}
+
 export async function gate(env, user, id, kind, b = {}) {
   const { row } = await loadDeckRow(env, user, id);
   const body = await getJson(env, `decks/${id}/current.json`);
   const values = parse(row.values_json, {});
-  const missing = missingFields(body, values).map((key) => ({ key, label: body.fields.find((f) => f.key === key)?.label || key }));
-  if (missing.length) throw new HttpError(422, `Fill in ${missing.length === 1 ? 'one customisable area' : `${missing.length} customisable areas`} first.`, { missing });
+  const missing = missingFields(body, values).map((key) => ({ key, label: body.fields.find((f) => f.key === key)?.label || key, slides: slidesUsing(body, key) }));
+  if (missing.length) throw new HttpError(422, `${missing.length === 1 ? 'One detail' : `${missing.length} details`} still to fill in, or leave out the slides that need ${missing.length === 1 ? 'it' : 'them'}.`, { missing });
   if (kind === 'export') await env.DB.prepare('UPDATE decks SET last_exported_at = ? WHERE id = ?').bind(now(), id).run();
   if (kind === 'present') await env.DB.prepare('UPDATE decks SET last_presented_at = ? WHERE id = ?').bind(now(), id).run();
   const shown = body.slides.filter((s) => !s.internal && !s.skip);

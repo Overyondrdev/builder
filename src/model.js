@@ -60,14 +60,19 @@ export function cleanSlide(s) {
  * Apply the design locks: compare an edited slide with the template slide it came from. Design elements must keep
  * their geometry and styling (their text may change); missing design elements are put back.
  */
-export function enforceDesign(slide, templateSlide) {
+export function enforceDesign(slide, templateSlide, saved = null) {
   if (!templateSlide) return slide;
-  const tEls = new Map(templateSlide.elements.filter((e) => e.design).map((e) => [e.id, e]));
+  // Every element that comes from the template keeps its place and style (brand protection, owner 20 Dec 2026):
+  // only its words change. People add pictures, tables and charts, never free text boxes over the design; a text box
+  // already saved in the deck before this rule is kept.
+  const tEls = new Map(templateSlide.elements.map((e) => [e.id, e]));
+  const had = new Set((saved?.elements || []).map((e) => e.id));
   const seen = new Set();
   const out = [];
   for (const el of slide.elements) {
     const t = tEls.get(el.id);
-    if (!t) { out.push({ ...el, design: false }); continue; }
+    if (!t) { if (el.type === 'text' && !had.has(el.id)) continue; out.push({ ...el, design: false }); continue; }
+    if (seen.has(el.id)) continue;
     seen.add(el.id);
     // Geometry and style from the template; only text content (run text) may differ.
     const keep = { ...t };
@@ -75,8 +80,8 @@ export function enforceDesign(slide, templateSlide) {
     if (t.type === 'table' && el.type === 'table') keep.rows = t.rows.map((r, ri) => ({ ...r, cells: r.cells.map((c, ci) => (c.text && el.rows?.[ri]?.cells?.[ci]?.text ? { ...c, text: mergeText(c.text, el.rows[ri].cells[ci].text) } : c)) }));
     out.push(keep);
   }
-  // Put back design elements that were removed, at their original depth.
-  templateSlide.elements.forEach((t, i) => { if (t.design && !seen.has(t.id)) out.splice(Math.min(i, out.length), 0, t); });
+  // Put back template elements that were removed, at their original depth.
+  templateSlide.elements.forEach((t, i) => { if (!seen.has(t.id)) out.splice(Math.min(i, out.length), 0, t); });
   return { ...slide, elements: out, bg: templateSlide.bg };
 }
 /** Keep the template's paragraph/run styling; take the edited text (and field markers). */
