@@ -51,6 +51,25 @@ The deck document format is in [docs/MODEL.md](docs/MODEL.md).
   included it once reps record outcomes (won/lost, amount, CRM opportunity ID; `deck_outcomes`). `GET
   /api/insights.csv` gives one row per deck to join with sales data by CRM ID. Events: `events` (`src/events.js`).
 
+## Templates from a PDF
+
+A PDF has no text boxes, so it can't be converted in the browser like a PowerPoint. An owner or template manager
+uploads it on **Templates → Upload a deck** (`POST /api/templates/source`, ≤ 95 MB): it is stored at
+`sources/<id>.pdf` in R2 and listed as "Being made editable" (`templates.conversion = 'pending'`; members never see
+it). It is then converted with `scripts/pdf-template/` (a local tool; needs Python and `pip install pymupdf`, never a
+dependency of the app):
+
+1. `python3 scripts/pdf-template/convert.py deck.pdf out/`: each page becomes a **design layer** (the page drawn
+   without its text, one locked 1920 px picture; highlights drawn behind placeholders are removed) plus **editable text
+   boxes** where the PDF had its text (font, size, weight, colour, position; lines that belong together become one
+   wrapping paragraph; columns stay separate boxes; bullets stay separate lines; footers locked).
+2. `node scripts/pdf-template/finish.mjs out/`: slide names, rep-only slides, the areas to customise, fonts, palette.
+3. Upload the pictures and `deck.json` to the pending template (owner's go-ahead for the production write), then the
+   template manager reviews it on its page and publishes. PDFs have no speaker notes; add them in a deck or ask for
+   them to be copied from a source.
+
+Fonts map to the families the app serves (Inter Tight, Inter, Lato, Space Grotesk; Yondr Exposure and Milling).
+
 ## Map
 
 | Path | What |
