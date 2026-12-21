@@ -934,9 +934,14 @@ class Editor {
   colourOptions(el) {
     if (this.readOnly || !(el.group || el.type === 'chart') || !this.movable(el)) return null;
     const tone = this.tone();
-    const list = schemes(this.brand(), tone);
-    const cur = (el.group ? this.members(el).find((m) => m.scheme)?.scheme : el.scheme) || list[0];
-    return list.length > 1 ? { list, cur } : null;
+    const kit = this.brand();
+    const parts = this.members(el);
+    // Only colours that visibly change this infographic (some layouts have no part where a mid-tone stays readable).
+    const look = (c) => JSON.stringify(recolorInfographic(clone(parts), kit, tone, c).map((m) => [m.fill?.color, m.stroke?.color, m.colors, m.text?.paras[0]?.runs[0]?.color]));
+    const seen = new Set();
+    const list = schemes(kit, tone).filter((c) => { const k = look(c); if (seen.has(k)) return false; seen.add(k); return true; });
+    const cur = parts.find((m) => m.scheme)?.scheme || list[0];
+    return list.length > 1 ? { list, cur: list.includes(cur) ? cur : list[0] } : null;
   }
   setScheme(color) {
     const el = this.el(this.sel);
@@ -945,8 +950,6 @@ class Editor {
     this.pushUndo();
     const kit = this.brand(), tone = this.tone();
     const list = this.members(el);
-    // Parts made before colours were remembered: a plain chart gets the two tones.
-    for (const m of list) if (!m.paint && m.type === 'chart') m.paint = { colors: ['strong', 'accent'], textColor: 'ink' };
     recolorInfographic(list, kit, tone, color);
     this.track('element.edit', { element: el.id, detail: { scheme: color } });
     this.changed();

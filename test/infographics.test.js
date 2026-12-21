@@ -144,8 +144,9 @@ test('infographic colour options: the deck’s colours, and every option stays r
     for (const c of list) {
       assert.ok(tpl.palette.map((x) => x.toUpperCase()).includes(c), `${c} is a deck colour`);
       const r = roles(kit, tone, c);
-      assert.equal(r.strong, c);
-      assert.ok(contrast(r.pop, r.strong) >= 4.5, `words on ${c}`);
+      assert.equal(r.mark, c, 'the marks take the chosen colour');
+      assert.ok(r.strong === c || contrast(r.pop, c) < 4.5, 'panels with words take it when words read on it');
+      assert.ok(contrast(r.pop, r.strong) >= 4.5, `words on the panels for ${c}`);
       assert.ok(contrast(r.onAccent, r.accent) >= 4.5, `words on the second tone of ${c}`);
       const els = buildInfographic('stacked', kit, tone, infographicArea(kit, blankSlide(kit, tone, tpl.size), tpl.size));
       recolorInfographic(els, kit, tone, c);
@@ -155,4 +156,29 @@ test('infographic colour options: the deck’s colours, and every option stays r
       assert.equal(brandCheck(s, kit, tpl, (e) => e.role === 'brand').changed, false, `${tone} ${c}: still on brand`);
     }
   }
+});
+
+test('infographics made before parts remembered their colours recolour the same way', () => {
+  for (const tone of ['light', 'dark']) for (const g of INFOGRAPHICS) for (const c of schemes(kit, tone)) {
+    const area = infographicArea(kit, blankSlide(kit, tone, tpl.size), tpl.size);
+    const fresh = buildInfographic(g.id, kit, tone, area);
+    const old = JSON.parse(JSON.stringify(fresh)).map((e) => { delete e.paint; return e; });
+    recolorInfographic(fresh, kit, tone, c);
+    recolorInfographic(old, kit, tone, c);
+    // Big type is told apart by size (≥ 24 pt takes the colour as a figure); this test template has no 16 pt style.
+    const look = (els) => els.map((e) => [e.fill?.color, e.stroke?.color, (e.colors || []).join(), (e.text?.paras[0].runs[0].size || 0) >= 24 ? '' : e.text?.paras[0].runs[0].color].join('|'));
+    assert.deepEqual(look(old), look(fresh), `${g.id} (${tone}, ${c})`);
+  }
+});
+
+test('a lichen infographic from the first version goes back to the deck’s colours', () => {
+  const lime = '#D8FF68';
+  const s = blankSlide(kit, 'light', tpl.size);
+  const els = buildInfographic('org', kit, 'light', infographicArea(kit, s, tpl.size)).map((e) => { delete e.paint; return e; });
+  const r = roles(kit, 'light');
+  for (const e of els) { if (e.fill?.color === r.accent) e.fill.color = lime; if (e.text && e.text.paras[0].runs[0].color === r.pop) e.text.paras.forEach((p) => p.runs.forEach((x) => { x.color = lime; })); }
+  recolorInfographic(els, kit, 'light', schemes(kit, 'light')[0]);
+  assert.ok(!JSON.stringify(els).includes(lime));
+  s.elements.push(...els);
+  assert.equal(brandCheck(s, kit, tpl, (e) => e.role === 'brand').changed, false);
 });

@@ -122,7 +122,11 @@ team shared (its style only; the samples are neutral placeholders: no figures fr
 - **Colours**: selecting any part of an infographic (or a chart) shows **Infographic colours**: the deck's own colours
   that stand out on this background (`schemes`: off-black and the deck's green on off-white; off-white, lichen and green
   on off-black). Picking one recolours the whole infographic (`recolorInfographic`, using each part's remembered role
-  in `paint`); words on the panels stay readable (4.5:1), and Brand check accepts every option.
+  in `paint`; infographics made before roles were remembered get them worked out from their colours, `inferPaint`).
+  The chosen colour always goes to the marks (chart bars, rules, dots, progress and side bars, the soft second tone)
+  and to big figures where it reads at 3:1; panels that carry words take it only when words read on it at 4.5:1 (the
+  deck's mid green doesn't, so those panels stay off-black or off-white). The picker lists only colours that visibly
+  change the selected infographic. Brand check accepts every option.
 - **Order in the Add panel**: Charts and infographics come before From the other slides.
 - **Placeholder words** (a blank slide's EYEBROW and headline, new text boxes, the deck-style samples, the infographics'
   sample words) carry `ph`: while a run still reads exactly its placeholder, it shows in the editor but is blank when

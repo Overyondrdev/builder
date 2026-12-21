@@ -42,14 +42,17 @@ export const INFOGRAPHICS = [
 export function roles(kit, tone, strongColor) {
   const bg = kit.bg[tone], other = tone === 'dark' ? kit.bg.light : kit.bg.dark;
   const ink = kit.text[tone];
-  const strong = strongColor && contrast(strongColor, bg) >= 3 ? String(strongColor).toUpperCase() : other;
-  const on = contrast(kit.bg.light, strong) >= contrast(kit.bg.dark, strong) ? kit.bg.light : kit.bg.dark;
+  const scheme = strongColor && contrast(strongColor, bg) >= 3 ? String(strongColor).toUpperCase() : other;
+  // Panels that carry words take the chosen colour only when words read on it (4.5:1); the marks always do.
+  const best = (c) => (contrast(kit.bg.light, c) >= contrast(kit.bg.dark, c) ? kit.bg.light : kit.bg.dark);
+  const strong = contrast(best(scheme), scheme) >= 4.5 ? scheme : other;
+  const on = best(strong);
   const tint = mix(bg, ink, tone === 'dark' ? 0.09 : 0.07);
   // Secondary words are as soft as they can be while still reading on a tinted panel (WCAG 4.5:1).
   const soft = () => { for (let t = 0.4; t > 0; t -= 0.02) { const m = mix(ink, bg, t); if (contrast(m, tint) >= 4.6) return m; } return ink; };
-  let accent = mix(bg, strong, 0.3);
-  if (contrast(ink, accent) < 4.5) accent = mix(bg, strong, 0.2);
-  return { bg, ink, muted: soft(), rule: mix(bg, ink, tone === 'dark' ? 0.28 : 0.22), tint, strong, onStrong: on, pop: on, hi: strong, accent, onAccent: contrast(ink, accent) >= 4.5 ? ink : on };
+  let accent = mix(bg, scheme, 0.3);
+  if (contrast(ink, accent) < 4.5) accent = mix(bg, scheme, 0.2);
+  return { bg, ink, muted: soft(), rule: mix(bg, ink, tone === 'dark' ? 0.28 : 0.22), tint, strong, onStrong: on, pop: on, mark: scheme, hi: scheme, figure: contrast(scheme, tint) >= 3 ? scheme : ink, accent, onAccent: contrast(ink, accent) >= 4.5 ? ink : on };
 }
 
 /**
@@ -70,7 +73,7 @@ export function schemes(kit, tone) {
   return out;
 }
 
-const PAINT = ['bg', 'ink', 'muted', 'rule', 'tint', 'strong', 'onStrong', 'pop', 'hi', 'accent', 'onAccent'];
+const PAINT = ['bg', 'ink', 'muted', 'rule', 'tint', 'strong', 'onStrong', 'pop', 'mark', 'hi', 'figure', 'accent', 'onAccent'];
 /** Turn role names into colours and remember the role on each part (`paint`), so the infographic can be recoloured. */
 function applyPaint(els, c) {
   for (const e of els) {
@@ -92,11 +95,50 @@ function applyPaint(els, c) {
   return els;
 }
 
-/** Recolour an infographic's parts (those with `paint`) for a new strong colour; returns the same elements. */
+/** The colours infographics had before they remembered their roles (21 Dec 2026, first version: lichen accents). */
+function legacyRoles(kit, tone) {
+  const lime = kit.headline.color?.dark && luminance(kit.headline.color.dark) > 0.5 ? kit.headline.color.dark : '#DAFF6B';
+  const r = roles(kit, tone);
+  return tone === 'dark' ? { ...r, strong: lime, pop: kit.bg.dark, onStrong: kit.bg.dark, hi: lime, accent: mix(r.bg, r.ink, 0.26), onAccent: r.ink }
+    : { ...r, pop: lime, hi: lime, accent: lime, onAccent: kit.bg.dark };
+}
+
+/**
+ * Work out the colour role of each part of an infographic made before parts remembered them (no `paint`), from its
+ * colours and what it sits on, so older infographics recolour too.
+ */
+export function inferPaint(els, kit, tone) {
+  const tables = [roles(kit, tone, els.find((e) => e.scheme)?.scheme), roles(kit, tone), legacyRoles(kit, tone)];
+  const dist = (a, b) => { const p = hex2(a), q = hex2(b); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
+  const nearest = (color, keys) => { let best = null, bd = Infinity; for (const t of tables) for (const k of keys) { const d = dist(color, t[k]); if (d < bd) { bd = d; best = k; } } return best; };
+  const fillOf = new Map();
+  for (const e of els) {
+    if (e.paint) { if (e.paint.fill) fillOf.set(e, e.paint.fill); continue; }
+    const paint = {};
+    if (e.type === 'chart') { paint.colors = ['mark', 'accent'].slice(0, Math.max(1, (e.colors || []).length)); paint.textColor = 'ink'; }
+    else if (e.type === 'shape' && e.shape === 'line') { if (e.stroke?.color) paint.stroke = nearest(e.stroke.color, ['rule', 'strong']) === 'strong' ? 'mark' : 'rule'; }
+    else if (e.type === 'shape') {
+      if (e.fill?.color) { paint.fill = nearest(e.fill.color, ['strong', 'tint', 'accent', 'bg']); if (paint.fill === 'strong' && Math.min(e.w, e.h) <= 12) paint.fill = 'mark'; fillOf.set(e, paint.fill); } // a thin bar or a dot is a mark
+      if (e.stroke?.color) paint.stroke = 'ink';
+    } else if (e.text) {
+      const cx = e.x + e.w / 2, cy = e.y + e.h / 2;
+      let under = null;
+      for (const o of els) { if (o === e) break; if (fillOf.has(o) && cx >= o.x && cx <= o.x + o.w && cy >= o.y && cy <= o.y + o.h) under = fillOf.get(o); }
+      const col = e.text.paras[0]?.runs[0]?.color || '#000000';
+      const size = e.text.paras[0]?.runs[0]?.size || 12;
+      paint.text = under === 'strong' ? 'pop' : under === 'accent' ? 'onAccent' : size >= 24 ? 'figure' : nearest(col, ['ink', 'muted']); // big figures take the colour
+    }
+    e.paint = paint;
+  }
+  return els;
+}
+
+/** Recolour an infographic's parts for a new strong colour (older parts get their roles worked out); returns them. */
 export function recolorInfographic(els, kit, tone, strongColor) {
+  if (els.some((e) => !e.paint)) inferPaint(els, kit, tone);
   const c = roles(kit, tone, strongColor);
-  for (const e of els) e.scheme = c.strong;
-  return applyPaint(els.filter((e) => e.paint), c);
+  for (const e of els) e.scheme = c.mark;
+  return applyPaint(els, c);
 }
 
 function maker(kit, tone) {
@@ -137,7 +179,7 @@ export function buildInfographic(id, kit, tone, area) {
       data.forEach(([num, lab], i) => {
         const tx = x + i * (tw + gap), dark = i === 0;
         box(tx, y, tw, th, dark ? 'strong' : 'tint');
-        text(tx + 14, y + 14, tw - 28, 40, num, m.fig, { color: dark ? 'pop' : 'ink' });
+        text(tx + 14, y + 14, tw - 28, 40, num, m.fig, { color: dark ? 'pop' : 'figure' });
         text(tx + 14, y + th - 34, tw - 28, 22, lab, B, { color: dark ? 'onStrong' : 'muted' });
       });
       break;
@@ -153,7 +195,7 @@ export function buildInfographic(id, kit, tone, area) {
       rows.forEach(([num, lab], i) => {
         const ry = y + i * rh;
         if (i) line(rx, ry, rx + rw, ry, 'rule');
-        text(rx, ry + 10, rw * 0.42, rh - 16, num, m.fig);
+        text(rx, ry + 10, rw * 0.42, rh - 16, num, m.fig, { color: 'figure' });
         text(rx + rw * 0.45, ry + 14, rw * 0.55, rh - 20, lab, B, { color: 'muted', lh: 1.2 });
       });
       break;
@@ -165,7 +207,7 @@ export function buildInfographic(id, kit, tone, area) {
       m.els.push({ id: uid('e'), type: 'chart', kind: stacked ? 'stacked' : 'bar', style: 'brand', x, y: stacked ? y : y + 24, w: stacked ? w * 0.6 : w, h: stacked ? h : Math.min(h - 24, 4 * 40), rot: 0, alpha: 1, design: false, group: m.group,
         data: stacked ? { labels: ['Year one', 'Year two'], series: [{ name: 'Part A', values: [60, 30] }, { name: 'Part B', values: [20, 40] }] }
           : { labels: ['Item one', 'Item two', 'Item three', 'Item four'], series: [{ name: 'Value', values: [80, 20, 50, 35] }] },
-        colors: ['strong', 'accent'], font: kit.body.font, textColor: 'ink', legend: true, labels: true });
+        colors: ['mark', 'accent'], font: kit.body.font, textColor: 'ink', legend: true, labels: true });
       if (stacked) {
         const nx = x + w * 0.64, nw = w * 0.36;
         text(nx, y + 10, nw, 16, 'What changed', L, { color: 'muted', caps: true });
@@ -186,11 +228,11 @@ export function buildInfographic(id, kit, tone, area) {
         text(cx + 8, y, ww - 16, rh, head[i], L, { color: 'muted', caps: true, align: i ? 'r' : 'l', anchor: 'm' });
         cx += ww;
       });
-      line(x, y + rh, x + w, y + rh, 'ink', 1.25);
+      line(x, y + rh, x + w, y + rh, 'mark', 1.25);
       rows.forEach((r, ri) => {
         const ry = y + rh * (ri + 1);
         const total = ri === rows.length - 1;
-        if (total) line(x, ry, x + w, ry, 'ink', 1.25);
+        if (total) line(x, ry, x + w, ry, 'mark', 1.25);
         else if (ri < rows.length - 2) line(x, ry + rh, x + w, ry + rh, 'rule');
         let ccx = x;
         cols.forEach((cw, i) => { const ww = w * cw; text(ccx + 8, ry, ww - 16, rh, r[i], B, { align: i ? 'r' : 'l', anchor: 'm', bold: total }); ccx += ww; });
@@ -204,7 +246,7 @@ export function buildInfographic(id, kit, tone, area) {
         ['03', 'The third priority', 'What we will do\nWho is involved\nWhat changes', 'How we will measure it']];
       data.forEach(([num, title, items, kpi], i) => {
         const cx = x + i * (cw + gap);
-        line(cx, y, cx + cw, y, 'ink', 1.5);
+        line(cx, y, cx + cw, y, 'mark', 1.5);
         text(cx, y + 10, cw, 16, `Priority ${num}`, L, { color: 'muted', caps: true });
         text(cx, y + 28, cw, 36, title, m.sub, { lh: 1.1 });
         text(cx, y + 70, cw, h - 140, items, small, { bullet: true, lh: 1.2, gap: 3, color: 'muted' });
@@ -258,7 +300,7 @@ export function buildInfographic(id, kit, tone, area) {
         items.forEach((it, ii) => {
           const iy = y + 66 + ii * ih;
           box(cx, iy, cw, ih - 6, 'tint');
-          box(cx, iy, 3, ih - 6, 'strong');
+          box(cx, iy, 3, ih - 6, 'mark');
           text(cx + 14, iy, cw - 24, ih - 6, it, B, { anchor: 'm' });
         });
       });
@@ -269,11 +311,11 @@ export function buildInfographic(id, kit, tone, area) {
       box(tx, y, topW, topH, 'strong', { round: 0.2 });
       text(tx, y, topW, topH, 'Lead', m.sub, { align: 'c', anchor: 'm', color: 'pop' });
       const n = 3, gap = 12, cw = (w - gap * (n - 1)) / n, cy = y + 56;
-      line(x + cw / 2, y + 41, x + w - cw / 2, y + 41, 'ink', 1);
-      line(x + w / 2, y + topH, x + w / 2, y + 41, 'ink', 1);
+      line(x + cw / 2, y + 41, x + w - cw / 2, y + 41, 'mark', 1);
+      line(x + w / 2, y + topH, x + w / 2, y + 41, 'mark', 1);
       [['Team one', 'What this team owns'], ['Team two', 'What this team owns'], ['Team three', 'What this team owns']].forEach(([t, owns], i) => {
         const cx = x + i * (cw + gap);
-        line(cx + cw / 2, y + 41, cx + cw / 2, cy, 'ink', 1);
+        line(cx + cw / 2, y + 41, cx + cw / 2, cy, 'mark', 1);
         box(cx, cy, cw, 24, 'accent', { round: 0.2 });
         text(cx, cy, cw, 24, t, m.sub, { align: 'c', anchor: 'm', color: 'onAccent' });
         box(cx, cy + 30, cw, Math.min(h - 86, 96), 'tint');
@@ -305,10 +347,10 @@ export function buildInfographic(id, kit, tone, area) {
         text(x + 10, ry + 10, w * 0.2 - 20, 12, num, L, { color: 'pop' });
         text(x + 10, ry + 24, w * 0.2 - 20, rh - 34, name, m.sub, { color: 'onStrong' });
         const fx = x + w * 0.24, fw = w * 0.76;
-        text(fx, ry + 4, fw, m.fig.size * 1.25, fig, m.fig);
+        text(fx, ry + 4, fw, m.fig.size * 1.25, fig, m.fig, { color: 'figure' });
         text(fx, ry + 8 + m.fig.size * 1.25, fw, 14, cap, small, { color: 'muted' });
         box(fx, ry + rh - 14, fw, 4, 'tint');
-        box(fx, ry + rh - 14, fw * pct, 4, 'strong');
+        box(fx, ry + rh - 14, fw * pct, 4, 'mark');
       });
       break;
     }
@@ -318,6 +360,7 @@ export function buildInfographic(id, kit, tone, area) {
       [['The first half', 'A sentence on this half of the idea, in the deck’s voice.'], ['The second half', 'A sentence on this half of the idea, in the deck’s voice.']].forEach(([t, p], i) => {
         const cx = x + i * (cw + 28);
         box(cx, y, cw, h, 'tint');
+        box(cx, y, 3, h, 'mark');
         box(cx + 14, y + 14, cw - 28, 26, 'strong', { round: 0.2 });
         text(cx + 14, y + 14, cw - 28, 26, t, m.sub, { align: 'c', anchor: 'm', color: 'pop' });
         text(cx + 18, y + 58, cw - 36, 12, 'What makes it work', L, { caps: true, color: 'muted' });
