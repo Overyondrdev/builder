@@ -25,6 +25,34 @@ const nearest = (v, list) => list.reduce((best, x) => (Math.abs(x - v) < Math.ab
 const isCaps = (t) => /[A-Z]/.test(t) && t === t.toUpperCase();
 const runsOf = (el) => (el.text ? el.text.paras.flatMap((p) => p.runs.filter((r) => !r.br && (r.t || '').trim())) : []);
 
+/** The colour behind an element: the panel of its own infographic under it, else the slide's background. */
+export function colorBehind(slide, el, kit) {
+  let under = slide.bg?.color && !slide.bg?.image ? hex(slide.bg.color) : hex(kit.bg[toneOf(slide)]);
+  if (el?.group) {
+    const cx = el.x + el.w / 2, cy = el.y + el.h / 2;
+    for (const o of slide.elements) { if (o === el) break; if (o.group === el.group && o.type === 'shape' && o.fill?.color && o.shape !== 'line' && cx >= o.x && cx <= o.x + o.w && cy >= o.y && cy <= o.y + o.h) under = hex(o.fill.color); }
+  }
+  return under;
+}
+
+/**
+ * The few text colours a person can pick for words on `under` (owner, 21 Dec 2026: "more simple and not clash or make
+ * combos that are unreadable"): the deck's own colours that read at 4.5:1 there (3:1 for large type), without
+ * near-duplicates, the main text colour first; at most four.
+ */
+export function readableColors(kit, palette, under, size = 12) {
+  const need = size >= 18 ? 3 : 4.5;
+  const tone = luminance(under) < 0.4 ? 'dark' : 'light';
+  const out = [];
+  for (const c of [kit.text[tone], ...(palette || []).map(hex)]) {
+    if (!/^#[0-9A-F]{6}$/.test(hex(c)) || contrast(c, under) < need) continue;
+    if (out.some((x) => dist(x, c) < 60)) continue;
+    out.push(hex(c));
+    if (out.length === 4) break;
+  }
+  return out.length ? out : [kit.text[tone]];
+}
+
 /** Is a template slide dark? Judged by its text: mostly light text means a dark background. */
 function toneOf(slide) {
   if (slide.bg?.color && !slide.bg?.image) return luminance(slide.bg.color) < 0.4 ? 'dark' : 'light';
@@ -169,18 +197,14 @@ export function brandCheck(slide, kit, deck, isLocked = () => false) {
   const bg = slide.bg?.color && !slide.bg?.image ? slide.bg.color : toneOf(slide) === 'dark' ? kit.bg.dark : kit.bg.light;
   const tone = luminance(bg) < 0.4 ? 'dark' : 'light';
   const palette = kit.palette.length ? kit.palette : [kit.text.light, kit.text.dark];
-  const count = { font: 0, size: 0, color: 0, place: 0, chart: 0 };
+  const count = { font: 0, size: 0, color: 0, place: 0, chart: 0, table: 0 };
   const own = out.elements.filter((el) => !isLocked(el));
   // An infographic (elements sharing a `group`) is built from the kit: its tints and its type sizes are part of it.
   const groupColors = new Set(Object.values(roles(kit, tone)).map(hex));
   for (const el of own) {
     const inGroup = !!el.group;
     // Words in an infographic sit on its own panels: judge them against the panel behind them.
-    let under = bg;
-    if (inGroup) {
-      const cx = el.x + el.w / 2, cy = el.y + el.h / 2;
-      for (const o of out.elements) { if (o === el) break; if (o.group === el.group && o.type === 'shape' && o.fill?.color && o.shape !== 'line' && cx >= o.x && cx <= o.x + o.w && cy >= o.y && cy <= o.y + o.h) under = hex(o.fill.color); }
-    }
+    const under = inGroup ? colorBehind({ ...out, bg: { color: bg } }, el, kit) : bg;
     const fixRun = (r) => {
       const big = (r.size || 12) >= 20;
       if (kit.fonts.length && !kit.fonts.includes(r.font)) { r.font = big ? kit.headline.font : kit.body.font; count.font++; }
@@ -198,7 +222,11 @@ export function brandCheck(slide, kit, deck, isLocked = () => false) {
       if (c !== hex(r.color)) { r.color = c; count.color++; }
     };
     if (el.text) el.text.paras.forEach((p) => p.runs.forEach(fixRun));
-    if (el.type === 'table') el.rows.forEach((row) => row.cells.forEach((cell) => cell.text?.paras.forEach((p) => p.runs.forEach(fixRun))));
+    if (el.type === 'table') {
+      // Tables are words straight on the slide (owner, 21 Dec 2026): no cell fills; then the words read on the background.
+      el.rows.forEach((row) => row.cells.forEach((cell) => { if (cell.fill) { cell.fill = null; count.table++; } }));
+      el.rows.forEach((row) => row.cells.forEach((cell) => cell.text?.paras.forEach((p) => p.runs.forEach(fixRun))));
+    }
     if (el.type === 'chart') {
       const ok = [...palette.filter((c) => contrast(c, bg) >= 1.8), ...(inGroup ? groupColors : [])];
       const colors = (el.colors || []).map((c) => (ok.includes(hex(c)) ? hex(c) : null));
@@ -251,6 +279,7 @@ export function brandCheck(slide, kit, deck, isLocked = () => false) {
   if (count.font) fixes.push(`${count.font} font${count.font === 1 ? '' : 's'} set to the brand type`);
   if (count.size) fixes.push(`${count.size} text size${count.size === 1 ? '' : 's'} matched to the deck’s scale`);
   if (count.color) fixes.push(`${count.color} colour${count.color === 1 ? '' : 's'} changed to brand colours that read well on this background`);
+  if (count.table) fixes.push('table cell backgrounds removed so the words sit on the slide');
   if (count.chart) fixes.push('chart colours and type matched to the brand');
   if (count.place) fixes.push('spacing and margins lined up');
   return { slide: out, fixes, changed: fixes.length > 0 };

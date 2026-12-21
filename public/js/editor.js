@@ -4,7 +4,7 @@
 import { $, ICON, api, avatar, confirmDialog, debounce, esc, fmtAgo, go, html, loadFonts, mediaUrl, nameOf, openDialog, closeX, promptDialog, render, showError, state, toast, isAdmin } from './core.js';
 import { slideSvg, layoutText, resetMeasure, textRoom } from './shared/render.js';
 import { checkDeck, applySuggestion } from './shared/voice.js';
-import { brandKit, blankSlide, brandCheck, styledText } from './shared/brand.js';
+import { brandKit, blankSlide, brandCheck, styledText, colorBehind, readableColors } from './shared/brand.js';
 import { detailsPanel, fieldSlides, filled } from './fields-ui.js';
 import { pickPicture } from './library-ui.js';
 import { thumbHtml } from './thumbs.js';
@@ -15,6 +15,7 @@ const POLL_MS = 5000;
 const SNAP = 5; // pt
 const uid = (p) => p + Math.random().toString(36).slice(2, 9);
 const clone = (o) => JSON.parse(JSON.stringify(o));
+const mixHex = (a, b, t) => { const p = (c) => [1, 3, 5].map((i) => parseInt(String(c).slice(i, i + 2), 16)); const x = p(a), y = p(b); return `#${x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('').toUpperCase()}`; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /** A per-browser preference (folded panel); never required to work. */
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { /* private mode */ } return null; }
@@ -386,8 +387,9 @@ class Editor {
         ${this.slide()?.blank ? html`<h3 class="h3">From the other slides</h3><p class="muted sm">The deck’s own text styles, in the right colours for this background.</p>
           <ul class="plain style-list">${this.brand().styles.map((st) => html`<li><button type="button" class="style-pick" data-add-style="${st.id}"><span class="sp-name">${st.name}</span><span class="sp-sample" data-font="${st.font}" data-size="${Math.min(26, st.size)}" data-weight="${st.weight}" data-caps="${st.caps ? 1 : 0}">${st.sample || st.name}</span></button></li>`)}</ul>` : ''}
         <h3 class="h3">Charts and infographics</h3>
-        <p class="muted sm">In the deck’s colours and type, with sample words and figures to replace.${this.slide()?.blank ? '' : ' Each one goes on a new blank slide after this one.'}</p>
-        <ul class="plain ig-grid">${INFOGRAPHICS.map((g) => html`<li><button type="button" class="ig-pick" data-infographic="${g.id}" title="${g.about}"><span class="deck-thumb">${thumbHtml(this.igPreview(g.id, this.tone()), this.deck, {})}</span><span class="ig-name">${g.name}</span></button></li>`)}</ul>
+        <p class="muted sm">In the deck’s colours and type, with sample words and figures to replace.${this.slide()?.blank && this.igTone() === this.tone() ? '' : ' It goes on a new blank slide after this one.'}</p>
+        <div class="seg ig-seg" role="radiogroup" aria-label="Background">${[['light', 'Off-white'], ['dark', 'Off-black']].map(([t, l]) => html`<button type="button" role="radio" aria-checked="${this.igTone() === t ? 'true' : 'false'}" class="btn sm${this.igTone() === t ? ' on' : ''}" data-ig-tone="${t}">${l}</button>`)}</div>
+        <ul class="plain ig-grid">${INFOGRAPHICS.map((g) => html`<li><button type="button" class="ig-pick" data-infographic="${g.id}" title="${g.about}"><span class="deck-thumb">${thumbHtml(this.igPreview(g.id, this.igTone()), this.deck, {})}</span><span class="ig-name">${g.name}</span></button></li>`)}</ul>
         <h3 class="h3">This slide</h3>
         <div class="stack"><button type="button" class="btn sm" data-brand-check>${ICON.spark} Brand check</button><button type="button" class="btn sm" data-dup-slide>${ICON.copy} Duplicate slide</button>
           <button type="button" class="btn sm" data-skip-slide>${this.slide()?.skip ? ICON.eye : ICON.eyeOff} ${this.slide()?.skip ? 'Include this slide' : 'Skip this slide'}</button></div>
@@ -399,7 +401,6 @@ class Editor {
     const el = this.el(this.sel);
     if (!el) { this.panel = 'insert'; this.drawInsert(); return; }
     const p = this.$panel;
-    const palette = this.deck.palette.slice(0, 10);
     const common = html`<div class="stack">
       ${el.text ? html`<button type="button" class="btn sm" data-edit-text>${ICON.text} Edit text</button>` : ''}
       ${el.group && this.movable(el) ? html`<button type="button" class="btn sm" data-dup-el>${ICON.copy} Duplicate infographic</button><button type="button" class="btn sm" data-ungroup>Ungroup</button><button type="button" class="btn sm danger" data-del-el>${ICON.trash} Remove infographic</button>
@@ -418,7 +419,8 @@ class Editor {
       body = html`<h3 class="h3">Text</h3>
         <div class="row"><span class="sm">Size</span><button type="button" class="icon-btn" data-size="-1" aria-label="Smaller">A−</button><span class="sm" data-size-v>${Math.round(run0.size || 12)} pt</span><button type="button" class="icon-btn" data-size="1" aria-label="Larger">A+</button></div>
         <div class="row" role="group" aria-label="Alignment">${[['l', 'Left'], ['c', 'Centre'], ['r', 'Right']].map(([a, l]) => html`<button type="button" class="btn sm${el.text.paras[0]?.align === a ? ' on' : ''}" data-align="${a}">${l}</button>`)}</div>
-        ${!el.design ? html`<div class="swatches" role="group" aria-label="Text colour">${palette.map((c) => html`<button type="button" class="sw" data-color="${c}" data-bg="${c}" aria-label="Colour ${c}" title="${c}"></button>`)}</div>` : ''}
+        ${!el.design ? html`<div class="swatches" role="group" aria-label="Text colour">${this.swatches(el).map((c) => html`<button type="button" class="sw${(run0.color || '').toUpperCase() === c ? ' on' : ''}" data-color="${c}" data-bg="${c}" aria-label="Colour ${c}" aria-pressed="${(run0.color || '').toUpperCase() === c ? 'true' : 'false'}" title="${c}"></button>`)}</div>
+          <p class="muted sm">Only colours that read well on what’s behind it.</p>` : ''}
         <p class="muted sm">Sizes stay close to the template’s so the layout holds.</p>`;
     } else if (el.type === 'image') {
       body = html`<h3 class="h3">Picture</h3>${el.field ? html`<p class="sm">A photo slot for your audience: <strong>${this.deck.fields.find((f) => f.key === el.field)?.label || 'Photo'}</strong>.</p><button type="button" class="btn sm primary" data-fill-slot="${el.field}">${ICON.image} Choose a photo</button>`
@@ -519,7 +521,8 @@ class Editor {
       if ('dupEl' in d) return this.duplicateEl();
       if ('delEl' in d) return this.removeEl();
       if ('ungroup' in d) return this.ungroup();
-      if (d.infographic) return this.insertInfographic(d.infographic);
+      if (d.infographic) return this.insertInfographic(d.infographic, { tone: this.igTone() });
+      if (d.igTone) { this.igToneSel = d.igTone; this.drawInsert(); this.$panel.querySelector(`[data-ig-tone="${d.igTone}"]`)?.focus(); return; }
       if ('infographics' in d) { this.showInfographics(); return; }
       if ('front' in d || 'back' in d) return this.reorderEl('front' in d ? 1 : -1);
       if (d.size) return this.textSize(Number(d.size));
@@ -873,7 +876,9 @@ class Editor {
     this.drawInspector();
   }
   textAlign(a) { const el = this.el(this.sel); if (!el?.text) return; this.pushUndo(); el.text.paras.forEach((p) => { p.align = a; }); this.track('text.edit', { element: el.id }); this.changed(); this.drawInspector(); }
-  textColor(c) { const el = this.el(this.sel); if (!el?.text || el.design) return; if (!this.deck.palette.includes(c)) return; this.pushUndo(); el.text.paras.forEach((p) => p.runs.forEach((r) => { r.color = c; })); this.track('text.edit', { element: el.id }); this.changed(); }
+  /** Text colours for this element: the deck's colours that read well on what is behind it (a few, never clashing). */
+  swatches(el) { const size = Math.max(...(el.text?.paras || []).flatMap((p) => p.runs.map((r) => r.size || 12)), 12); return readableColors(this.brand(), this.deck.palette, colorBehind(this.slide(), el, this.brand()), size); }
+  textColor(c) { const el = this.el(this.sel); if (!el?.text || el.design) return; if (!this.swatches(el).includes(String(c).toUpperCase())) return; this.pushUndo(); el.text.paras.forEach((p) => p.runs.forEach((r) => { r.color = c; })); this.track('text.edit', { element: el.id }); this.changed(); }
   templateEl(el) { const src = this.tpl?.slides.find((s) => s.id === this.slide().source); return src?.elements.find((e) => e.id === el.id); }
   duplicateEl() {
     const el = this.el(this.sel);
@@ -922,6 +927,8 @@ class Editor {
     this.drawPanel();
     toast('Ungrouped. Each part now moves on its own.', { action: 'Undo', onAction: () => this.undo() });
   }
+  /** Off-white or off-black for new infographics: the person's choice, else this slide's. */
+  igTone() { return this.igToneSel || this.tone(); }
   /** Open the Add panel at the charts and infographics. */
   showInfographics() {
     if (this.editing) this.finishText();
@@ -961,7 +968,7 @@ class Editor {
     const tone = opts.tone || this.tone(cur);
     let s = cur, added = false;
     this.pushUndo();
-    if (opts.newSlide || !cur.blank || !this.igRoom(cur)) {
+    if (opts.newSlide || !cur.blank || cur.blank !== tone || !this.igRoom(cur)) {
       s = blankSlide(kit, tone, this.deck.size);
       const g = INFOGRAPHICS.find((x) => x.id === id);
       s.name = g.name;
@@ -976,7 +983,7 @@ class Editor {
     this.track('element.add', { element: els[0].id, detail: { type: 'infographic', id } });
     this.changed(added);
     this.select(els.find((e) => e.text)?.id || els[0].id);
-    if (added && !opts.newSlide) toast(cur.blank ? 'Added on a new slide after this one: this slide’s open area is taken.' : 'Added on a new blank slide after this one, so the template’s layout stays as it is.', { action: 'Undo', onAction: () => this.undo(), ms: 7000 });
+    if (added && !opts.newSlide) toast(cur.blank && cur.blank !== tone ? `Added on a new ${tone === 'dark' ? 'off-black' : 'off-white'} slide after this one.` : cur.blank ? 'Added on a new slide after this one: this slide’s open area is taken.' : 'Added on a new blank slide after this one, so the template’s layout stays as it is.', { action: 'Undo', onAction: () => this.undo(), ms: 7000 });
   }
   reorderEl(dir) {
     const s = this.slide(); const el = this.el(this.sel);
@@ -1134,9 +1141,12 @@ class Editor {
       this.deck.media[pic.id] = { w: pic.w, h: pic.h, mime: pic.mime };
       this.newMedia = { ...(this.newMedia || {}), [pic.id]: this.deck.media[pic.id] };
     } else if (kind === 'table') {
-      const head = this.deck.palette.find((c) => isDark(c)) || '#1C300B';
-      const light = this.deck.palette.find((c) => !isDark(c) && c !== '#FFFFFF') || '#F5F6EE';
-      const cell = (t, hdr) => ({ text: { anchor: 'm', inset: [6, 4, 6, 4], wrap: true, fit: 'none', paras: [{ align: 'l', level: 0, bullet: null, marL: 0, indent: 0, lineHeight: 1, spaceBefore: 0, spaceAfter: 0, runs: [{ ...st, size: 11, bold: hdr, color: hdr ? '#FFFFFF' : '#1C300B', t }] }] }, fill: { color: hdr ? head : '#FFFFFF', alpha: 1 }, borders: { t: null, r: null, b: { color: light === '#FFFFFF' ? '#D9DCCF' : '#D9DCCF', width: 0.75, alpha: 1 }, l: null } });
+      // Words straight on the slide, no cell fills (owner, 21 Dec 2026): off-black on off-white, off-white on off-black.
+      const kit = this.brand(), tone = this.tone();
+      const ink = kit.text[tone], bgc = kit.bg[tone];
+      const rule = (wd, c) => ({ color: c, width: wd, alpha: 1 });
+      const soft = ink === bgc ? ink : mixHex(bgc, ink, 0.25);
+      const cell = (t, hdr) => ({ text: { anchor: 'm', inset: [6, 4, 6, 4], wrap: true, fit: 'none', paras: [{ align: 'l', level: 0, bullet: null, marL: 0, indent: 0, lineHeight: 1, spaceBefore: 0, spaceAfter: 0, runs: [{ font: hdr ? kit.label.font : kit.body.font, size: hdr ? kit.label.size : Math.min(12, kit.body.size), bold: hdr ? kit.label.weight >= 700 : kit.body.weight >= 700, italic: false, color: ink, caps: hdr ? !!kit.label.caps : undefined, t: hdr && kit.label.caps ? t.toUpperCase() : t }] }] }, fill: null, borders: { t: null, r: null, b: hdr ? rule(1.25, ink) : rule(0.75, soft), l: null } });
       el = { id: uid('e'), type: 'table', x: 60, y: 110, w: 600, h: 120, rot: 0, alpha: 1, design: false, cols: [200, 200, 200], rows: [{ h: 30, cells: [cell('Heading', true), cell('Heading', true), cell('Heading', true)] }, { h: 30, cells: [cell(''), cell(''), cell('')] }, { h: 30, cells: [cell(''), cell(''), cell('')] }] };
     } else if (kind === 'chart') {
       const bgc = this.slide().bg?.color || '#FFFFFF';

@@ -2,7 +2,7 @@
 // renderer, and Brand check treating an infographic as one piece.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { brandKit, blankSlide, brandCheck, contrast } from '../public/js/shared/brand.js';
+import { brandKit, blankSlide, brandCheck, contrast, readableColors } from '../public/js/shared/brand.js';
 import { INFOGRAPHICS, buildInfographic, infographicArea, roles } from '../public/js/shared/infographics.js';
 import { slideSvg } from '../public/js/shared/render.js';
 
@@ -80,4 +80,40 @@ test('brand charts: no gridlines or value axis, values on the bars, totals on st
   // An ordinary column chart keeps its gridlines and value axis
   const plain = slideSvg({ id: 's', bg: { color: '#F0F8D0' }, elements: [{ ...chart, style: undefined, kind: 'column' }] }, tpl);
   assert.ok(plain.length > 0);
+});
+
+test('no lichen highlight: infographics use only the deck’s two background colours and blends of them', () => {
+  const lichen = '#D8FF68';
+  for (const tone of ['light', 'dark']) for (const g of INFOGRAPHICS) {
+    const els = buildInfographic(g.id, kit, tone, infographicArea(kit, blankSlide(kit, tone, tpl.size), tpl.size));
+    const colours = els.flatMap((e) => [e.fill?.color, e.stroke?.color, ...(e.colors || []), ...(e.text ? e.text.paras.flatMap((p) => p.runs.map((r) => r.color)) : [])]).filter(Boolean);
+    assert.ok(!colours.map((c) => c.toUpperCase()).includes(lichen), `${g.id} (${tone})`);
+  }
+});
+
+test('data table infographic: no cell or panel fills, words on the slide', () => {
+  for (const tone of ['light', 'dark']) {
+    const els = buildInfographic('table', kit, tone, infographicArea(kit, blankSlide(kit, tone, tpl.size), tpl.size));
+    assert.ok(els.every((e) => !(e.type === 'shape' && e.shape !== 'line')), 'only rules, no boxes');
+    for (const e of els.filter((x) => x.text)) for (const p of e.text.paras) for (const r of p.runs) assert.ok(contrast(r.color, kit.bg[tone]) >= 4.5);
+  }
+});
+
+test('Brand check takes the white backgrounds out of a table', () => {
+  const s = blankSlide(kit, 'light', tpl.size);
+  const cell = (t) => ({ text: { anchor: 'm', inset: [6, 4, 6, 4], wrap: true, fit: 'none', paras: [{ align: 'l', runs: [{ t, font: 'Yondr Milling', size: 12, color: '#FFFFFF' }] }] }, fill: { color: '#FFFFFF', alpha: 1 }, borders: {} });
+  s.elements.push({ id: 't1', type: 'table', x: 48, y: 140, w: 400, h: 60, rot: 0, alpha: 1, design: false, cols: [200, 200], rows: [{ h: 30, cells: [cell('A'), cell('B')] }] });
+  const r = brandCheck(s, kit, tpl, (e) => e.role === 'brand');
+  const t = r.slide.elements.find((e) => e.id === 't1');
+  assert.ok(t.rows[0].cells.every((c) => c.fill === null));
+  assert.ok(contrast(t.rows[0].cells[0].text.paras[0].runs[0].color, '#F0F8D0') >= 4.5, 'white words turned readable');
+});
+
+test('the colour picker offers only a few readable deck colours', () => {
+  for (const under of ['#F0F8D0', '#202020', '#D8FF68']) {
+    const list = readableColors(kit, tpl.palette, under, 12);
+    assert.ok(list.length >= 1 && list.length <= 4);
+    for (const c of list) assert.ok(contrast(c, under) >= 4.5, `${c} on ${under}`);
+  }
+  assert.ok(!readableColors(kit, tpl.palette, '#F0F8D0').includes('#D8FF68'), 'lichen is never offered on off-white');
 });
