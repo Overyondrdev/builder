@@ -21,7 +21,7 @@ export async function renderPresent(main, id) {
   if (!slides.length) { render(main, html`<div class="page"><h1>Nothing to present</h1><p>Every slide is skipped.</p></div>`); return; }
   await loadFonts(deck);
   resetMeasure();
-  const svg = (i, prefix) => slideSvg(slides[i], deck, { mediaUrl, values, idPrefix: `${prefix}${i}`, slideNumber: i + 1, title: slides[i].name });
+  const svg = (i, prefix) => slideSvg(slides[i], deck, { mediaUrl, values, idPrefix: `${prefix}${i}`, slideNumber: i + 1, title: slides[i].name, showPlaceholders: false });
   const startFrom = Math.max(0, slides.findIndex((s) => s.id === deck.slides[Number(sp.get('from')) || 0]?.id));
   const ctx = { id, deck, slides, values, svg, title: data.meta.title, cur: startFrom < 0 ? 0 : startFrom };
 

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { brandKit, blankSlide, brandCheck, contrast, readableColors } from '../public/js/shared/brand.js';
-import { INFOGRAPHICS, buildInfographic, infographicArea, roles } from '../public/js/shared/infographics.js';
+import { INFOGRAPHICS, buildInfographic, infographicArea, roles, schemes, recolorInfographic } from '../public/js/shared/infographics.js';
 import { slideSvg } from '../public/js/shared/render.js';
 
 const run = (t, size, color, font = 'Yondr Milling', extra = {}) => ({ t, size, color, font, bold: false, italic: false, ...extra });
@@ -116,4 +116,43 @@ test('the colour picker offers only a few readable deck colours', () => {
     for (const c of list) assert.ok(contrast(c, under) >= 4.5, `${c} on ${under}`);
   }
   assert.ok(!readableColors(kit, tpl.palette, '#F0F8D0').includes('#D8FF68'), 'lichen is never offered on off-white');
+});
+
+test('infographic words use the deck’s own text styles (face and size)', () => {
+  const styles = kit.styles.map((st) => `${st.font}|${st.size}`);
+  for (const g of INFOGRAPHICS) for (const e of buildInfographic(g.id, kit, 'light', infographicArea(kit, blankSlide(kit, 'light', tpl.size), tpl.size))) {
+    if (e.text) for (const p of e.text.paras) for (const r of p.runs) assert.ok(styles.includes(`${r.font}|${r.size}`), `${g.id}: ${r.font} ${r.size}`);
+  }
+});
+
+test('untouched placeholder words are blank on export and when presenting, shown while editing', () => {
+  const s = blankSlide(kit, 'light', tpl.size);
+  assert.ok(slideSvg(s, tpl).includes('EYEBROW'), 'the editor shows the hint');
+  const out = slideSvg(s, tpl, { showPlaceholders: false });
+  assert.ok(!out.includes('EYEBROW') && !out.includes('Add your headline'), 'nothing on export');
+  s.elements.find((e) => e.role === 'eyebrow').text.paras[0].runs[0].t = 'PHASE TWO';
+  assert.ok(slideSvg(s, tpl, { showPlaceholders: false }).includes('PHASE TWO'), 'what a person wrote is kept');
+  const ig = buildInfographic('stats', kit, 'light', infographicArea(kit, s, tpl.size));
+  assert.ok(!slideSvg({ ...s, elements: ig }, tpl, { showPlaceholders: false }).includes('What this number shows'), 'sample words too');
+});
+
+test('infographic colour options: the deck’s colours, and every option stays readable', () => {
+  for (const tone of ['light', 'dark']) {
+    const list = schemes(kit, tone);
+    assert.ok(list.length >= 2, `${tone}: more than one option`);
+    assert.equal(list[0], tone === 'dark' ? kit.bg.light : kit.bg.dark, 'the default first');
+    for (const c of list) {
+      assert.ok(tpl.palette.map((x) => x.toUpperCase()).includes(c), `${c} is a deck colour`);
+      const r = roles(kit, tone, c);
+      assert.equal(r.strong, c);
+      assert.ok(contrast(r.pop, r.strong) >= 4.5, `words on ${c}`);
+      assert.ok(contrast(r.onAccent, r.accent) >= 4.5, `words on the second tone of ${c}`);
+      const els = buildInfographic('stacked', kit, tone, infographicArea(kit, blankSlide(kit, tone, tpl.size), tpl.size));
+      recolorInfographic(els, kit, tone, c);
+      assert.equal(els.find((e) => e.type === 'chart').colors[0], c);
+      const s = blankSlide(kit, tone, tpl.size);
+      s.elements.push(...els);
+      assert.equal(brandCheck(s, kit, tpl, (e) => e.role === 'brand').changed, false, `${tone} ${c}: still on brand`);
+    }
+  }
 });

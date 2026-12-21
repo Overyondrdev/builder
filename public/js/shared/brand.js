@@ -148,7 +148,7 @@ export function styledText(kit, style, tone, box, text, extra = {}) {
   const t = style.caps ? String(text).toUpperCase() : String(text);
   return {
     id: uid('e'), type: 'text', x: box.x, y: box.y, w: box.w, h: box.h, rot: 0, alpha: 1, design: false, ...extra,
-    text: { anchor: 't', inset: [0, 0, 0, 0], wrap: true, fit: 'none', paras: [para([{ t, font: style.font, size: style.size, bold: style.weight >= 700, italic: false, color, ...(style.weight && style.weight !== 400 && style.weight !== 700 ? { weight: style.weight } : {}) }])] },
+    text: { anchor: 't', inset: [0, 0, 0, 0], wrap: true, fit: 'none', paras: [para([{ t, ph: t, font: style.font, size: style.size, bold: style.weight >= 700, italic: false, color, ...(style.weight && style.weight !== 400 && style.weight !== 700 ? { weight: style.weight } : {}) }])] },
   };
 }
 
@@ -200,9 +200,10 @@ export function brandCheck(slide, kit, deck, isLocked = () => false) {
   const count = { font: 0, size: 0, color: 0, place: 0, chart: 0, table: 0 };
   const own = out.elements.filter((el) => !isLocked(el));
   // An infographic (elements sharing a `group`) is built from the kit: its tints and its type sizes are part of it.
-  const groupColors = new Set(Object.values(roles(kit, tone)).map(hex));
+  const schemeColors = (el) => new Set([...Object.values(roles(kit, tone)), ...Object.values(roles(kit, tone, el.scheme))].map(hex));
   for (const el of own) {
     const inGroup = !!el.group;
+    const groupColors = inGroup ? schemeColors(el) : new Set();
     // Words in an infographic sit on its own panels: judge them against the panel behind them.
     const under = inGroup ? colorBehind({ ...out, bg: { color: bg } }, el, kit) : bg;
     const fixRun = (r) => {

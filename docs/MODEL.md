@@ -68,6 +68,10 @@ Types:
   always) draws the deck's look: no gridlines or value axis, one baseline hairline, values on the bars, small square
   legend keys.
 
+A text run may carry **`ph`** (its placeholder text): while `t === ph` it shows in the editor but is left out of
+exports and presenting. Infographic parts carry **`paint`** (the colour role of their fill, stroke, words or chart
+colours) and **`scheme`** (the strong colour chosen), so an infographic can be recoloured.
+
 Any element may carry **`group`** (an id shared by the parts of one infographic): the editor moves, copies and removes
 the parts together and Brand check treats them as one piece. Removing `group` (Ungroup) makes the parts independent.
 

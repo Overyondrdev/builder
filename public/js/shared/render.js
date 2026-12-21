@@ -188,13 +188,20 @@ function scalePath(d, w, h) {
  * The display list of a slide. opts: { values, slideNumber, markFields (editor), showPlaceholders, media (deck.media) }.
  * Every item: { kind, el (element id or null), tf: { x, y, w, h, rot, flipH, flipV } | null, ... }.
  */
+const untouched = (r) => r.ph != null && r.t === r.ph;
+function dropPlaceholders(el) {
+  if (!el.text || !el.text.paras.some((p) => p.runs.some(untouched))) return el;
+  return { ...el, text: { ...el.text, paras: el.text.paras.map((p) => ({ ...p, bullet: p.runs.every((r) => untouched(r) || !r.t) ? null : p.bullet, runs: p.runs.map((r) => (untouched(r) ? { ...r, t: '' } : r)) })) } };
+}
 export function displayList(slide, deck, opts = {}) {
   const items = [];
   const bg = slide.bg || {};
   items.push({ kind: 'path', d: `M0 0H${deck.size.w}V${deck.size.h}H0Z`, fill: { color: bg.color || '#FFFFFF', alpha: 1, gradient: bg.gradient || null }, el: null, tf: null });
   if (bg.image) items.push({ kind: 'image', media: bg.image.media, crop: bg.image.crop, x: 0, y: 0, w: deck.size.w, h: deck.size.h, radius: 0, alpha: 1, el: null, tf: null });
   const dark = luminance(bg.color || '#FFFFFF') < 0.45 || !!bg.image;
-  for (const el of slide.elements) items.push(...elementItems(el, deck, { ...opts, dark, room: textRoom(slide, el, deck) }));
+  // Untouched placeholder words (a run whose text is still its `ph`, e.g. "EYEBROW") are blank on export and when presenting.
+  const els = opts.showPlaceholders === false ? slide.elements.map(dropPlaceholders) : slide.elements;
+  for (const el of els) items.push(...elementItems(el, deck, { ...opts, dark, room: textRoom(slide, el, deck) }));
   return items;
 }
 
