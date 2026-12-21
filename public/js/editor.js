@@ -386,7 +386,7 @@ class Editor {
         <button type="button" class="ins" data-insert="chart">${ICON.chart}<strong>Chart</strong><span>Bar, line or pie in brand colours</span></button></div>
         <h3 class="h3">Charts and infographics</h3>
         <p class="muted sm">In the deck’s colours and type, with sample words and figures to replace.${this.slide()?.blank && this.igTone() === this.tone() ? '' : ' It goes on a new blank slide after this one.'}</p>
-        <div class="seg ig-seg" role="radiogroup" aria-label="Background">${[['light', 'Off-white'], ['dark', 'Off-black']].map(([t, l]) => html`<button type="button" role="radio" aria-checked="${this.igTone() === t ? 'true' : 'false'}" class="btn sm${this.igTone() === t ? ' on' : ''}" data-ig-tone="${t}">${l}</button>`)}</div>
+        <div class="seg ig-seg" role="radiogroup" aria-label="Background">${[['light', 'Light'], ['dark', 'Dark']].map(([t, l]) => html`<button type="button" role="radio" aria-checked="${this.igTone() === t ? 'true' : 'false'}" class="btn sm${this.igTone() === t ? ' on' : ''}" data-ig-tone="${t}">${l}</button>`)}</div>
         <ul class="plain ig-grid">${INFOGRAPHICS.map((g) => html`<li><button type="button" class="ig-pick" data-infographic="${g.id}" title="${g.about}"><span class="deck-thumb">${thumbHtml(this.igPreview(g.id, this.igTone()), this.deck, {})}</span><span class="ig-name">${g.name}</span></button></li>`)}</ul>
         ${this.slide()?.blank ? html`<h3 class="h3">From the other slides</h3><p class="muted sm">The deck’s own text styles, in the right colours for this background.</p>
           <ul class="plain style-list">${this.brand().styles.map((st) => html`<li><button type="button" class="style-pick" data-add-style="${st.id}"><span class="sp-name">${st.name}</span><span class="sp-sample" data-font="${st.font}" data-size="${Math.min(26, st.size)}" data-weight="${st.weight}" data-caps="${st.caps ? 1 : 0}">${st.sample || st.name}</span></button></li>`)}</ul>` : ''}
@@ -955,7 +955,7 @@ class Editor {
     this.changed();
     this.drawInspector();
   }
-  /** Off-white or off-black for new infographics: the person's choice, else this slide's. */
+  /** Light or Dark (off-white or off-black) for new infographics: the person's choice, else this slide's. */
   igTone() { return this.igToneSel || this.tone(); }
   /** Open the Add panel at the charts and infographics. */
   showInfographics() {
@@ -1011,7 +1011,7 @@ class Editor {
     this.track('element.add', { element: els[0].id, detail: { type: 'infographic', id } });
     this.changed(added);
     this.select(els.find((e) => e.text)?.id || els[0].id);
-    if (added && !opts.newSlide) toast(cur.blank && cur.blank !== tone ? `Added on a new ${tone === 'dark' ? 'off-black' : 'off-white'} slide after this one.` : cur.blank ? 'Added on a new slide after this one: this slide’s open area is taken.' : 'Added on a new blank slide after this one, so the template’s layout stays as it is.', { action: 'Undo', onAction: () => this.undo(), ms: 7000 });
+    if (added && !opts.newSlide) toast(cur.blank && cur.blank !== tone ? `Added on a new ${tone === 'dark' ? 'dark' : 'light'} slide after this one.` : cur.blank ? 'Added on a new slide after this one: this slide’s open area is taken.' : 'Added on a new blank slide after this one, so the template’s layout stays as it is.', { action: 'Undo', onAction: () => this.undo(), ms: 7000 });
   }
   reorderEl(dir) {
     const s = this.slide(); const el = this.el(this.sel);
@@ -1313,7 +1313,7 @@ class Editor {
       <ul class="layout-grid blank-grid">${['light', 'dark'].map((tone) => html`<li class="layout"><button type="button" class="blank-pick" data-blank="${tone}"><span class="deck-thumb">${thumbHtml(blankSlide(this.brand(), tone, this.deck.size), this.deck, this.values)}</span>
         <strong class="sm">${tone === 'dark' ? 'Off-black' : 'Off-white'}</strong><span class="muted sm">An eyebrow and a headline in the deck’s type; add text, pictures, tables and charts.</span></button></li>`)}</ul>
       <h3 class="h3">Chart or infographic</h3>
-      <div class="row ig-tone" role="radiogroup" aria-label="Background"><label><input type="radio" name="ig-tone" value="light" ${this.tone() === 'light' ? 'checked' : ''} /> Off-white</label><label><input type="radio" name="ig-tone" value="dark" ${this.tone() === 'dark' ? 'checked' : ''} /> Off-black</label></div>
+      <div class="row ig-tone" role="radiogroup" aria-label="Background"><label><input type="radio" name="ig-tone" value="light" ${this.tone() === 'light' ? 'checked' : ''} /> Light</label><label><input type="radio" name="ig-tone" value="dark" ${this.tone() === 'dark' ? 'checked' : ''} /> Dark</label></div>
       <ul class="layout-grid ig-slides">${INFOGRAPHICS.map((g) => html`<li class="layout"><button type="button" class="blank-pick" data-ig-slide="${g.id}"><span class="deck-thumb" data-ig-thumb="${g.id}">${thumbHtml(this.igPreview(g.id, this.tone()), this.deck, {})}</span>
         <strong class="sm">${g.name}</strong><span class="muted sm">${g.about}</span></button></li>`)}</ul>
       <h3 class="h3">From the template</h3>

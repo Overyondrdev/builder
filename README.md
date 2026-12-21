@@ -136,12 +136,12 @@ team shared (its style only; the samples are neutral placeholders: no figures fr
   Brand check takes the backgrounds out of older tables.
 - **Text colour** offers only a few of the deck's colours that read well on what is behind the words (4.5:1, or 3:1
   for large type; `readableColors`), so a person can't pick a clashing or unreadable combination.
-- **Off-white or off-black**: the Add panel's toggle shows either set; picking the other tone puts it on a new blank
+- **Light or Dark** (owner, 21 Dec 2026: labelled Light and Dark): the Add panel's toggle shows the off-white or the off-black set; picking the other tone puts it on a new blank
   slide of that tone.
 - **Where**: the toolbar's **Infographic** button (or the Add panel's **Charts and infographics**) adds one under the
   headline of a blank slide; on a template slide, or a blank slide whose open area is taken, it goes on a new blank slide
   after the current one (the template's layout never changes). **Add slide → Chart or infographic** starts a new
-  off-white or off-black slide with one.
+  slide with one (Light or Dark).
 - **Editing**: the parts share a `group` (docs/MODEL.md): dragging or arrow keys move the whole infographic, Duplicate
   and Remove act on all of it, and **Ungroup** frees the parts. Click any words to change them; a chart's figures and
   kind (column, stacked, horizontal bars, line, pie, donut) are edited in the panel. Brand check moves a group as one
