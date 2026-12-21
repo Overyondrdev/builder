@@ -33,20 +33,19 @@ export const INFOGRAPHICS = [
   { id: 'pair', name: 'Two panels', about: 'Two halves of one idea, joined by a plus' },
 ];
 
-/** The colours an infographic uses on an off-white ('light') or off-black ('dark') slide. `strong` is the panel that
- * stands out and `pop` the figure written on it; `accent` is the second tone (bars, the last step, the teams). */
+/**
+ * The colours an infographic uses on an off-white ('light') or off-black ('dark') slide (owner, 21 Dec 2026: no lichen
+ * highlight). `strong` is the panel that stands out (off-black on off-white, off-white on off-black) and `pop` the
+ * words on it; `accent` is the quieter second tone (bars, the last step, the teams) with `onAccent` on it; `tint` the
+ * soft panels. Only the deck's two background colours and blends of them.
+ */
 export function roles(kit, tone) {
-  const bg = kit.bg[tone];
-  const accent = kit.headline.color?.dark && luminance(kit.headline.color.dark) > 0.5 ? kit.headline.color.dark : '#DAFF6B';
+  const bg = kit.bg[tone], other = tone === 'dark' ? kit.bg.light : kit.bg.dark;
+  const ink = kit.text[tone];
+  const tint = mix(bg, ink, tone === 'dark' ? 0.09 : 0.07);
   // Secondary words are as soft as they can be while still reading on a tinted panel (WCAG 4.5:1).
-  const soft = (ink, bg, tint) => { for (let t = 0.4; t > 0; t -= 0.02) { const m = mix(ink, bg, t); if (contrast(m, tint) >= 4.6) return m; } return ink; };
-  if (tone === 'dark') {
-    const ink = kit.text.dark;
-    // On off-black the accent is the strong colour and a lighter grey takes the second tone.
-    return { bg, ink, muted: soft(ink, bg, mix(bg, ink, 0.09)), rule: mix(bg, ink, 0.28), tint: mix(bg, ink, 0.09), strong: accent, onStrong: kit.bg.dark, pop: kit.bg.dark, hi: accent, accent: mix(bg, ink, 0.26), onAccent: ink };
-  }
-  const ink = kit.text.light;
-  return { bg, ink, muted: soft(ink, bg, mix(bg, ink, 0.07)), rule: mix(bg, ink, 0.22), tint: mix(bg, ink, 0.07), strong: kit.bg.dark, onStrong: kit.bg.light, pop: accent, hi: accent, accent, onAccent: kit.bg.dark };
+  const soft = () => { for (let t = 0.4; t > 0; t -= 0.02) { const m = mix(ink, bg, t); if (contrast(m, tint) >= 4.6) return m; } return ink; };
+  return { bg, ink, muted: soft(), rule: mix(bg, ink, tone === 'dark' ? 0.28 : 0.22), tint, strong: other, onStrong: bg, pop: bg, hi: ink, accent: mix(bg, ink, 0.26), onAccent: ink };
 }
 
 function maker(kit, tone) {
@@ -122,22 +121,23 @@ export function buildInfographic(id, kit, tone, area) {
       break;
     }
     case 'table': {
+      // Words straight on the slide (no cell fills), like the deck's own tables: a heavier rule under the header.
       const cols = [0.34, 0.22, 0.22, 0.22];
       const head = ['', 'Before', 'After', 'Change'];
       const rows = [['Row one', '00', '00', '00%'], ['Row two', '00', '00', '00%'], ['Row three', '00', '00', '00%'], ['Row four', '00', '00', '00%'], ['Total', '00', '00', '00%']];
       const rh = Math.min(28, (h - 8) / (rows.length + 1));
       let cx = x;
-      box(x, y, w, rh, c.strong);
       cols.forEach((cw, i) => {
         const ww = w * cw;
-        text(cx + 8, y, ww - 16, rh, head[i], L, { color: c.onStrong, caps: true, align: i ? 'r' : 'l', anchor: 'm', bold: true });
+        text(cx + 8, y, ww - 16, rh, head[i], L, { color: c.muted, caps: true, align: i ? 'r' : 'l', anchor: 'm' });
         cx += ww;
       });
+      line(x, y + rh, x + w, y + rh, c.ink, 1.25);
       rows.forEach((r, ri) => {
-        const ry = y + rh * (ri + 1) + 4;
+        const ry = y + rh * (ri + 1);
         const total = ri === rows.length - 1;
-        if (total) box(x, ry, w, rh, c.tint);
-        else line(x, ry + rh, x + w, ry + rh, c.rule);
+        if (total) line(x, ry, x + w, ry, c.ink, 1.25);
+        else if (ri < rows.length - 2) line(x, ry + rh, x + w, ry + rh, c.rule);
         let ccx = x;
         cols.forEach((cw, i) => { const ww = w * cw; text(ccx + 8, ry, ww - 16, rh, r[i], B, { align: i ? 'r' : 'l', anchor: 'm', bold: total }); ccx += ww; });
       });

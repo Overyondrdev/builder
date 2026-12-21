@@ -112,10 +112,18 @@ team shared (its style only; the samples are neutral placeholders: no figures fr
 - **Thirteen options** (`public/js/shared/infographics.js`, `INFOGRAPHICS`): stat tiles, big number callout, stacked
   columns, horizontal bars, data table, numbered columns (priorities with a measure at the foot), timeline, funnel,
   before → now → next, org chart, hub and spoke, results with progress bars, two panels joined by a plus.
-- **The look** comes from the brand kit (`roles(kit, tone)`), so it follows whatever template the deck uses: two tones
-  (the deck's dark and its accent on off-white; the accent and a soft grey on off-black), soft tinted panels, hairline
-  rules instead of borders, big figures in the display face, small capital labels, values written on the bars, no
-  shadows or gridlines. Secondary words are as soft as they can be while still reading at 4.5:1 on their panel.
+- **The look** comes from the brand kit (`roles(kit, tone)`), so it follows whatever template the deck uses: only the
+  deck's two background colours and blends of them, no lichen highlight (owner, 21 Dec 2026). On off-white the panel
+  that stands out is off-black; on off-black it is off-white; the second tone is a soft grey. Soft tinted panels,
+  hairline rules instead of borders, big figures in the display face, small capital labels, values written on the
+  bars, no shadows or gridlines. Secondary words are as soft as they can be while still reading at 4.5:1 on their panel.
+- **Tables** (the Table button and the data table option) are words straight on the slide, with no cell backgrounds:
+  off-black words on off-white, off-white on off-black, a heavier rule under the header and hairlines between rows.
+  Brand check takes the backgrounds out of older tables.
+- **Text colour** offers only a few of the deck's colours that read well on what is behind the words (4.5:1, or 3:1
+  for large type; `readableColors`), so a person can't pick a clashing or unreadable combination.
+- **Off-white or off-black**: the Add panel's toggle shows either set; picking the other tone puts it on a new blank
+  slide of that tone.
 - **Where**: the toolbar's **Infographic** button (or the Add panel's **Charts and infographics**) adds one under the
   headline of a blank slide; on a template slide, or a blank slide whose open area is taken, it goes on a new blank slide
   after the current one (the template's layout never changes). **Add slide → Chart or infographic** starts a new

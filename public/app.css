@@ -478,3 +478,6 @@ body.is-present .pr-choose, body.is-present .page { background: var(--y-bg); min
 .grp-box { position: absolute; border: 1px dashed #4F6B35; border-radius: 3px; pointer-events: none; box-shadow: 0 0 0 1px rgb(255 255 255 / .7); }
 .ig-slides { max-height: none; overflow: visible; }
 .ig-tone label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.ig-seg { display: flex; gap: 6px; margin: 8px 0 4px; }
+.ig-seg .btn.on { background: var(--y-head); color: var(--y-surface); border-color: var(--y-head); }
+.swatches .sw.on { outline: 2px solid var(--y-head); outline-offset: 2px; }
