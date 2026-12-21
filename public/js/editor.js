@@ -8,7 +8,7 @@ import { brandKit, blankSlide, brandCheck, styledText, colorBehind, readableColo
 import { detailsPanel, fieldSlides, filled } from './fields-ui.js';
 import { pickPicture } from './library-ui.js';
 import { thumbHtml } from './thumbs.js';
-import { INFOGRAPHICS, buildInfographic, infographicArea } from './shared/infographics.js';
+import { INFOGRAPHICS, buildInfographic, infographicArea, schemes, recolorInfographic } from './shared/infographics.js';
 
 const SAVE_DELAY = 1200;
 const POLL_MS = 5000;
@@ -384,12 +384,12 @@ class Editor {
         <button type="button" class="ins" data-insert="image">${ICON.image}<strong>Picture</strong><span>From the Yondr Asset Library</span></button>
         <button type="button" class="ins" data-insert="table">${ICON.table}<strong>Table</strong><span>Rows and columns in the deck’s style</span></button>
         <button type="button" class="ins" data-insert="chart">${ICON.chart}<strong>Chart</strong><span>Bar, line or pie in brand colours</span></button></div>
-        ${this.slide()?.blank ? html`<h3 class="h3">From the other slides</h3><p class="muted sm">The deck’s own text styles, in the right colours for this background.</p>
-          <ul class="plain style-list">${this.brand().styles.map((st) => html`<li><button type="button" class="style-pick" data-add-style="${st.id}"><span class="sp-name">${st.name}</span><span class="sp-sample" data-font="${st.font}" data-size="${Math.min(26, st.size)}" data-weight="${st.weight}" data-caps="${st.caps ? 1 : 0}">${st.sample || st.name}</span></button></li>`)}</ul>` : ''}
         <h3 class="h3">Charts and infographics</h3>
         <p class="muted sm">In the deck’s colours and type, with sample words and figures to replace.${this.slide()?.blank && this.igTone() === this.tone() ? '' : ' It goes on a new blank slide after this one.'}</p>
         <div class="seg ig-seg" role="radiogroup" aria-label="Background">${[['light', 'Off-white'], ['dark', 'Off-black']].map(([t, l]) => html`<button type="button" role="radio" aria-checked="${this.igTone() === t ? 'true' : 'false'}" class="btn sm${this.igTone() === t ? ' on' : ''}" data-ig-tone="${t}">${l}</button>`)}</div>
         <ul class="plain ig-grid">${INFOGRAPHICS.map((g) => html`<li><button type="button" class="ig-pick" data-infographic="${g.id}" title="${g.about}"><span class="deck-thumb">${thumbHtml(this.igPreview(g.id, this.igTone()), this.deck, {})}</span><span class="ig-name">${g.name}</span></button></li>`)}</ul>
+        ${this.slide()?.blank ? html`<h3 class="h3">From the other slides</h3><p class="muted sm">The deck’s own text styles, in the right colours for this background.</p>
+          <ul class="plain style-list">${this.brand().styles.map((st) => html`<li><button type="button" class="style-pick" data-add-style="${st.id}"><span class="sp-name">${st.name}</span><span class="sp-sample" data-font="${st.font}" data-size="${Math.min(26, st.size)}" data-weight="${st.weight}" data-caps="${st.caps ? 1 : 0}">${st.sample || st.name}</span></button></li>`)}</ul>` : ''}
         <h3 class="h3">This slide</h3>
         <div class="stack"><button type="button" class="btn sm" data-brand-check>${ICON.spark} Brand check</button><button type="button" class="btn sm" data-dup-slide>${ICON.copy} Duplicate slide</button>
           <button type="button" class="btn sm" data-skip-slide>${this.slide()?.skip ? ICON.eye : ICON.eyeOff} ${this.slide()?.skip ? 'Include this slide' : 'Skip this slide'}</button></div>
@@ -436,6 +436,8 @@ class Editor {
         <div class="row"><button type="button" class="btn sm" data-chart-op="row+">Add row</button><button type="button" class="btn sm" data-chart-op="row-">Remove row</button>${el.kind === 'pie' || el.kind === 'donut' ? '' : html`<button type="button" class="btn sm" data-chart-op="series+">Add series</button><button type="button" class="btn sm" data-chart-op="series-">Remove series</button>`}</div>
         <p class="muted sm">Use figures from an approved source; the brand voice check flags numbers it can’t match.</p>`;
     } else body = html`<p class="muted sm">${el.group ? 'A shape in an infographic, in the deck’s colours.' : 'A shape from the template.'}</p>`;
+    const sch = this.colourOptions(el);
+    if (sch) body = html`${body}<h3 class="h3">${el.group ? 'Infographic colours' : 'Chart colours'}</h3><div class="swatches" role="group" aria-label="${el.group ? 'Infographic colours' : 'Chart colours'}">${sch.list.map((c) => html`<button type="button" class="sw${sch.cur === c ? ' on' : ''}" data-scheme="${c}" data-bg="${c}" aria-pressed="${sch.cur === c ? 'true' : 'false'}" aria-label="Colour ${c}" title="${c}"></button>`)}</div><p class="muted sm">The deck’s own colours for this background; words on them stay readable.</p>`;
     render(p, html`<header class="pn-head"><h2>${el.group ? 'Infographic' : el.type === 'image' ? 'Picture' : el.type === 'table' ? 'Table' : el.type === 'chart' ? 'Chart' : 'Text'}</h2>${closeX}</header>${body}${common}`);
   }
 
@@ -521,6 +523,7 @@ class Editor {
       if ('dupEl' in d) return this.duplicateEl();
       if ('delEl' in d) return this.removeEl();
       if ('ungroup' in d) return this.ungroup();
+      if (d.scheme) return this.setScheme(d.scheme);
       if (d.infographic) return this.insertInfographic(d.infographic, { tone: this.igTone() });
       if (d.igTone) { this.igToneSel = d.igTone; this.drawInsert(); this.$panel.querySelector(`[data-ig-tone="${d.igTone}"]`)?.focus(); return; }
       if ('infographics' in d) { this.showInfographics(); return; }
@@ -926,6 +929,28 @@ class Editor {
     this.changed();
     this.drawPanel();
     toast('Ungrouped. Each part now moves on its own.', { action: 'Undo', onAction: () => this.undo() });
+  }
+  /** Colour options for an infographic (or a chart): { list, cur } or null. */
+  colourOptions(el) {
+    if (this.readOnly || !(el.group || el.type === 'chart') || !this.movable(el)) return null;
+    const tone = this.tone();
+    const list = schemes(this.brand(), tone);
+    const cur = (el.group ? this.members(el).find((m) => m.scheme)?.scheme : el.scheme) || list[0];
+    return list.length > 1 ? { list, cur } : null;
+  }
+  setScheme(color) {
+    const el = this.el(this.sel);
+    const opt = el && this.colourOptions(el);
+    if (!opt || !opt.list.includes(color)) return;
+    this.pushUndo();
+    const kit = this.brand(), tone = this.tone();
+    const list = this.members(el);
+    // Parts made before colours were remembered: a plain chart gets the two tones.
+    for (const m of list) if (!m.paint && m.type === 'chart') m.paint = { colors: ['strong', 'accent'], textColor: 'ink' };
+    recolorInfographic(list, kit, tone, color);
+    this.track('element.edit', { element: el.id, detail: { scheme: color } });
+    this.changed();
+    this.drawInspector();
   }
   /** Off-white or off-black for new infographics: the person's choice, else this slide's. */
   igTone() { return this.igToneSel || this.tone(); }

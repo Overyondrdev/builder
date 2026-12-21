@@ -117,6 +117,16 @@ team shared (its style only; the samples are neutral placeholders: no figures fr
   that stands out is off-black; on off-black it is off-white; the second tone is a soft grey. Soft tinted panels,
   hairline rules instead of borders, big figures in the display face, small capital labels, values written on the
   bars, no shadows or gridlines. Secondary words are as soft as they can be while still reading at 4.5:1 on their panel.
+- **Type**: every word uses one of the deck's own named styles (Big figure, Sub-headline, Body, Label, Source note;
+  the nearest style of the deck's faces when a template lacks one), so infographics match the deck's fonts and sizes.
+- **Colours**: selecting any part of an infographic (or a chart) shows **Infographic colours**: the deck's own colours
+  that stand out on this background (`schemes`: off-black and the deck's green on off-white; off-white, lichen and green
+  on off-black). Picking one recolours the whole infographic (`recolorInfographic`, using each part's remembered role
+  in `paint`); words on the panels stay readable (4.5:1), and Brand check accepts every option.
+- **Order in the Add panel**: Charts and infographics come before From the other slides.
+- **Placeholder words** (a blank slide's EYEBROW and headline, new text boxes, the deck-style samples, the infographics'
+  sample words) carry `ph`: while a run still reads exactly its placeholder, it shows in the editor but is blank when
+  exporting and presenting (`showPlaceholders: false`).
 - **Tables** (the Table button and the data table option) are words straight on the slide, with no cell backgrounds:
   off-black words on off-white, off-white on off-black, a heavier rule under the header and hairlines between rows.
   Brand check takes the backgrounds out of older tables.
