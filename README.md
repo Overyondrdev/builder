@@ -102,6 +102,29 @@ style; add the elements the other slides use; a **Brand check** that corrects a 
   margin, overlaps moved apart, and missing furniture put back on blank slides. It says what it fixed, with Undo.
 - A slide that isn't from the template can't use the template's artwork as its background (the Worker drops it).
 
+
+## Charts and infographics
+
+Owner, 21 Dec 2026: "the main reusable options to be template options for … charts and other info graphics … styles
+to match our deck … blends in and doesn't stand out against the brand styling." Studied from a reference deck the brand
+team shared (its style only; the samples are neutral placeholders: no figures from it are in this public repository).
+
+- **Thirteen options** (`public/js/shared/infographics.js`, `INFOGRAPHICS`): stat tiles, big number callout, stacked
+  columns, horizontal bars, data table, numbered columns (priorities with a measure at the foot), timeline, funnel,
+  before → now → next, org chart, hub and spoke, results with progress bars, two panels joined by a plus.
+- **The look** comes from the brand kit (`roles(kit, tone)`), so it follows whatever template the deck uses: two tones
+  (the deck's dark and its accent on off-white; the accent and a soft grey on off-black), soft tinted panels, hairline
+  rules instead of borders, big figures in the display face, small capital labels, values written on the bars, no
+  shadows or gridlines. Secondary words are as soft as they can be while still reading at 4.5:1 on their panel.
+- **Where**: the toolbar's **Infographic** button (or the Add panel's **Charts and infographics**) adds one under the
+  headline of a blank slide; on a template slide, or a blank slide whose open area is taken, it goes on a new blank slide
+  after the current one (the template's layout never changes). **Add slide → Chart or infographic** starts a new
+  off-white or off-black slide with one.
+- **Editing**: the parts share a `group` (docs/MODEL.md): dragging or arrow keys move the whole infographic, Duplicate
+  and Remove act on all of it, and **Ungroup** frees the parts. Click any words to change them; a chart's figures and
+  kind (column, stacked, horizontal bars, line, pie, donut) are edited in the panel. Brand check moves a group as one
+  piece and judges its words against the panel behind them, so an infographic straight from the menu is already on
+  brand (`test/infographics.test.js`). Exports are flattened pictures from the same renderer, so they look the same.
 ## Templates from a PDF
 
 A PDF has no text boxes, so it can't be converted in the browser like a PowerPoint. An owner or template manager

@@ -8,6 +8,7 @@
 //   brandCheck(slide, kit, deck, isLocked) → { slide, fixes: [string] }: fonts, sizes, weights, colours (readable on the
 //                                   background), margins and overlaps; template content (isLocked) is never touched
 
+import { roles } from './infographics.js';
 // The Yondr wordmark (public/brand/yondr-*.svg), as a path in 0..1 coordinates (864 × 203.54) for shape elements.
 export const YONDR_PATH = 'M0.55051 0.48944L0.47865 0.01921L0.4135 0.01921L0.4135 0.39997C0.40309 0.16306 0.35574 0 0.2937 0C0.25117 0 0.21553 0.07669 0.19397 0.20129L0.21648 0.01921L0.14313 0.01921L0.10824 0.35403L0.07336 0.01921L0 0.01921L0.07564 0.63113L0.07564 0.98069L0.14083 0.98069L0.14083 0.63113L0.17851 0.32642C0.17413 0.37978 0.17177 0.43805 0.17177 0.49995C0.17177 0.78982 0.22329 1 0.29372 1C0.35574 1 0.4031 0.83694 0.41351 0.59998L0.41351 0.98079L0.4787 0.98079L0.4787 0.51081L0.55052 0.98079L0.61572 0.98079L0.61572 0.01921L0.55052 0.01921L0.55052 0.48934L0.55052 0.48934ZM0.2937 0.73902C0.2624 0.73902 0.23958 0.6387 0.23958 0.5C0.23958 0.3613 0.26241 0.26098 0.2937 0.26098C0.325 0.26098 0.34782 0.3613 0.34782 0.5C0.34782 0.6387 0.325 0.73902 0.2937 0.73902ZM0.95497 0.57281C0.97876 0.53297 0.99214 0.44645 0.99214 0.32691C0.99214 0.13879 0.95954 0.01926 0.90836 0.01926L0.82554 0.01926L0.82554 0.40945C0.81655 0.17294 0.77192 0.01926 0.70919 0.01926L0.63133 0.01926L0.63133 0.98079L0.70919 0.98079C0.77193 0.98079 0.81655 0.82706 0.82554 0.5905L0.82554 0.98079L0.89075 0.98079L0.89075 0.67314C0.9188 0.6978 0.93608 0.81183 0.93477 0.98079L0.99997 0.98079C1.00095 0.78849 0.98564 0.64567 0.95499 0.57286L0.95499 0.57286ZM0.70525 0.73902L0.6965 0.73902L0.6965 0.26098L0.70525 0.26098C0.73753 0.26098 0.75938 0.35718 0.75938 0.5C0.75938 0.64282 0.73752 0.73902 0.70525 0.73902ZM0.90388 0.40994L0.89073 0.40994L0.89073 0.24379L0.90388 0.24379C0.91477 0.24379 0.9236 0.28098 0.9236 0.32686C0.9236 0.37275 0.91477 0.40994 0.90388 0.40994L0.90388 0.40994Z';
 const WORDMARK_RATIO = 203.54 / 864;
@@ -113,7 +114,9 @@ const uid = (p) => p + Math.random().toString(36).slice(2, 9);
 
 /** A text element in a brand style, coloured for the slide's background. box: { x, y, w, h }. */
 export function styledText(kit, style, tone, box, text, extra = {}) {
-  const color = style.color?.[tone] || kit.text[tone];
+  let color = style.color?.[tone] || kit.text[tone];
+  const need = style.size >= 18 ? 3 : 4.5;
+  if (kit.bg?.[tone] && contrast(color, kit.bg[tone]) < need) color = kit.text[tone]; // readable on this background, as Brand check wants
   const t = style.caps ? String(text).toUpperCase() : String(text);
   return {
     id: uid('e'), type: 'text', x: box.x, y: box.y, w: box.w, h: box.h, rot: 0, alpha: 1, design: false, ...extra,
@@ -168,26 +171,36 @@ export function brandCheck(slide, kit, deck, isLocked = () => false) {
   const palette = kit.palette.length ? kit.palette : [kit.text.light, kit.text.dark];
   const count = { font: 0, size: 0, color: 0, place: 0, chart: 0 };
   const own = out.elements.filter((el) => !isLocked(el));
+  // An infographic (elements sharing a `group`) is built from the kit: its tints and its type sizes are part of it.
+  const groupColors = new Set(Object.values(roles(kit, tone)).map(hex));
   for (const el of own) {
+    const inGroup = !!el.group;
+    // Words in an infographic sit on its own panels: judge them against the panel behind them.
+    let under = bg;
+    if (inGroup) {
+      const cx = el.x + el.w / 2, cy = el.y + el.h / 2;
+      for (const o of out.elements) { if (o === el) break; if (o.group === el.group && o.type === 'shape' && o.fill?.color && o.shape !== 'line' && cx >= o.x && cx <= o.x + o.w && cy >= o.y && cy <= o.y + o.h) under = hex(o.fill.color); }
+    }
     const fixRun = (r) => {
       const big = (r.size || 12) >= 20;
       if (kit.fonts.length && !kit.fonts.includes(r.font)) { r.font = big ? kit.headline.font : kit.body.font; count.font++; }
-      if (kit.scale.length) { const s = nearest(r.size || 12, kit.scale); if (Math.abs(s - (r.size || 12)) > 0.6) { r.size = s; count.size++; } }
+      if (kit.scale.length && !inGroup) { const s = nearest(r.size || 12, kit.scale); if (Math.abs(s - (r.size || 12)) > 0.6) { r.size = s; count.size++; } }
       const ws = kit.weights[r.font];
       if (ws && ws.length) { const w = r.weight || (r.bold ? 700 : 400); const n = nearest(w, ws); if (n !== w) { r.weight = n === 400 || n === 700 ? undefined : n; r.bold = n >= 700; count.font++; } }
       let c = hex(r.color || kit.text[tone]);
-      if (!palette.includes(c)) { c = palette.reduce((b, x) => (dist(x, c) < dist(b, c) ? x : b), palette[0]); }
+      if (!palette.includes(c) && !(inGroup && groupColors.has(c))) { c = palette.reduce((b, x) => (dist(x, c) < dist(b, c) ? x : b), palette[0]); }
       const need = (r.size || 12) >= 18 || ((r.size || 12) >= 14 && r.bold) ? 3 : 4.5;
-      if (contrast(c, bg) < need) {
+      if (contrast(c, under) < need) {
         const style = kit.styles.find((s) => s.font === r.font && Math.abs(s.size - (r.size || 12)) < 1) || (big ? kit.headline : kit.body);
-        c = contrast(style.color[tone], bg) >= need ? style.color[tone] : kit.text[tone];
+        const t2 = luminance(under) < 0.4 ? 'dark' : 'light';
+        c = contrast(style.color[t2], under) >= need ? style.color[t2] : kit.text[t2];
       }
       if (c !== hex(r.color)) { r.color = c; count.color++; }
     };
     if (el.text) el.text.paras.forEach((p) => p.runs.forEach(fixRun));
     if (el.type === 'table') el.rows.forEach((row) => row.cells.forEach((cell) => cell.text?.paras.forEach((p) => p.runs.forEach(fixRun))));
     if (el.type === 'chart') {
-      const ok = palette.filter((c) => contrast(c, bg) >= 1.8);
+      const ok = [...palette.filter((c) => contrast(c, bg) >= 1.8), ...(inGroup ? groupColors : [])];
       const colors = (el.colors || []).map((c) => (ok.includes(hex(c)) ? hex(c) : null));
       if (colors.some((c) => !c) || !colors.length) { el.colors = (ok.length ? ok : [kit.text[tone]]).slice(0, Math.max(2, (el.colors || []).length)); count.chart++; }
       const tc = kit.text[tone];
@@ -195,31 +208,39 @@ export function brandCheck(slide, kit, deck, isLocked = () => false) {
       if (kit.fonts.length && !kit.fonts.includes(el.font)) { el.font = kit.body.font; count.chart++; }
     }
   }
-  // Margins: inside the safe area, left edges on the deck's margin when close to it.
-  const { x: mx, right: mr } = kit.margin;
+  // Margins and overlaps work on units: one element, or a whole infographic (its group) moved together.
+  const units = [];
   for (const el of own) {
-    const before = [el.x, el.y, el.w, el.h].join();
-    if (el.w > mr - mx) el.w = mr - mx;
-    if (Math.abs(el.x - mx) <= 16) el.x = mx;
-    if (el.x < mx) el.x = mx;
-    if (el.x + el.w > mr) el.x = Math.max(mx, mr - el.w);
-    if (el.y < 14) el.y = 14;
-    if (el.y + el.h > H - 24) el.y = Math.max(14, H - 24 - el.h);
-    if ([el.x, el.y, el.w, el.h].join() !== before) count.place++;
+    const u = el.group && units.find((x) => x.group === el.group);
+    if (u) u.els.push(el); else units.push({ group: el.group || null, els: [el] });
+  }
+  const box = (u) => { const x = Math.min(...u.els.map((e) => e.x)), y = Math.min(...u.els.map((e) => e.y)); return { x, y, w: Math.max(...u.els.map((e) => e.x + e.w)) - x, h: Math.max(...u.els.map((e) => e.y + e.h)) - y }; };
+  const shift = (u, dx, dy) => { if (!dx && !dy) return; u.els.forEach((e) => { e.x = Math.round((e.x + dx) * 10) / 10; e.y = Math.round((e.y + dy) * 10) / 10; }); count.place++; };
+  const { x: mx, right: mr } = kit.margin;
+  for (const u of units) {
+    if (!u.group) { const el = u.els[0]; if (el.w > mr - mx) { el.w = mr - mx; count.place++; } }
+    const b = box(u);
+    let nx = b.x, ny = b.y;
+    if (Math.abs(nx - mx) <= 16) nx = mx;
+    if (nx < mx) nx = mx;
+    if (nx + b.w > mr) nx = Math.max(mx, mr - b.w);
+    if (ny < 14) ny = 14;
+    if (ny + b.h > H - 24) ny = Math.max(14, H - 24 - b.h);
+    shift(u, nx - b.x, ny - b.y);
   }
   // Overlaps: what a person added moves down below whatever it covers, while it fits on the slide.
   const solid = (e) => !(e.type === 'shape' && !e.text);
-  const placed = out.elements.filter((e) => solid(e) && isLocked(e));
-  for (const el of [...own].filter(solid).sort((a, b) => a.y - b.y)) {
+  const placed = out.elements.filter((e) => solid(e) && isLocked(e)).map((e) => ({ x: e.x, y: e.y, w: e.w, h: e.h }));
+  for (const u of units.filter((x) => x.els.some(solid)).sort((a, b) => box(a).y - box(b).y)) {
     for (let guard = 0; guard < 20; guard++) {
-      const hit = placed.find((o) => el.x < o.x + o.w - 1 && el.x + el.w > o.x + 1 && el.y < o.y + o.h - 1 && el.y + el.h > o.y + 1);
+      const b = box(u);
+      const hit = placed.find((o) => b.x < o.x + o.w - 1 && b.x + b.w > o.x + 1 && b.y < o.y + o.h - 1 && b.y + b.h > o.y + 1);
       if (!hit) break;
       const ny = hit.y + hit.h + 10;
-      if (ny + el.h > H - 24) break;
-      el.y = ny;
-      count.place++;
+      if (ny + b.h > H - 24) break;
+      shift(u, 0, ny - b.y);
     }
-    placed.push(el);
+    placed.push(box(u));
   }
   if (slide.blank) {
     const furniture = brandFurniture(kit, slide.blank, deck.size);

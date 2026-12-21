@@ -316,6 +316,7 @@ function chartItems(el, deck, tf) {
     });
     return out;
   }
+  if (el.style === 'brand' || kind === 'stacked' || kind === 'bar') return brandChartItems(el, colors, font, series, data, out, txt);
   const n = Math.max(0, ...series.map((s) => s.values.length));
   const max = Math.max(1, ...series.flatMap((s) => s.values.map((v) => Number(v) || 0)));
   const nice = niceMax(max);
@@ -352,6 +353,70 @@ function chartItems(el, deck, tf) {
       txt(s.name || `Series ${si + 1}`, lx + font.size * 1.4, font.size * 0.9 + 2);
       lx += font.size * 2.4 + measure(s.name || `Series ${si + 1}`, font);
     });
+  }
+  return out;
+}
+/**
+ * Charts in the deck's style (style 'brand'; the 'stacked' and 'bar' kinds always): no gridlines or value axis, one
+ * baseline hairline, values written on the bars, small square legend keys, the deck's dark and accent colours.
+ */
+function brandChartItems(el, colors, font, series, data, out, txt) {
+  const { kind = 'column' } = el;
+  const n = Math.max(0, ...series.map((s) => s.values.length));
+  const val = (v) => Number(v) || 0;
+  const tf = { x: el.x, y: el.y, w: el.w, h: el.h, rot: el.rot || 0, flipH: false, flipV: false };
+  const rect = (x, y, w, h, color) => out.push({ kind: 'path', d: `M${f(x)} ${f(y)}h${f(w)}v${f(h)}h-${f(w)}Z`, fill: { color, alpha: 1 }, stroke: null, alpha: 1, el: el.id, tf });
+  const on = (color) => (luminance(color) < 0.45 ? '#F5F6EE' : '#1E1E1E');
+  const bold = { ...font, bold: true };
+  const legendH = el.legend !== false && series.length > 1 ? font.size * 2 : 0;
+  if (legendH) {
+    let lx = 0;
+    series.forEach((s, si) => {
+      rect(lx, 2, font.size * 0.8, font.size * 0.8, colors[si % colors.length]);
+      txt(s.name || `Series ${si + 1}`, lx + font.size * 1.2, font.size * 0.85 + 2);
+      lx += font.size * 2.2 + measure(s.name || `Series ${si + 1}`, font);
+    });
+  }
+  if (kind === 'bar') {
+    const labelW = Math.min(el.w * 0.32, Math.max(...(data.labels || ['']).map((l) => measure(String(l), font))) + 10);
+    const max = Math.max(1, ...series.flatMap((s) => s.values.map(val)));
+    const top = legendH, rowH = (el.h - top) / Math.max(1, n), barW = el.w - labelW - measure(fmtNum(max), bold) - 10;
+    for (let i = 0; i < n; i++) {
+      const y = top + i * rowH, bh = Math.min(rowH * 0.5, 18) / Math.max(1, series.length);
+      txt(String((data.labels || [])[i] ?? '').slice(0, 28), 0, y + rowH / 2 + font.size * 0.35);
+      series.forEach((s, si) => {
+        const v = val(s.values[i]), w = (barW * v) / max, by = y + rowH / 2 - (bh * series.length) / 2 + si * bh;
+        rect(labelW, by, Math.max(1, w), bh - 1, colors[si % colors.length]);
+        if (el.labels !== false) txt(fmtNum(v), labelW + w + 5, by + bh / 2 + font.size * 0.35, 'l', bold);
+      });
+    }
+    return out;
+  }
+  const padB = font.size * 2, top = legendH + font.size * 1.6, H = el.h - padB - top, W = el.w;
+  const totals = Array.from({ length: n }, (_, i) => series.reduce((a, s) => a + val(s.values[i]), 0));
+  const max = Math.max(1, ...(kind === 'stacked' ? totals : series.flatMap((s) => s.values.map(val))));
+  const group = W / Math.max(1, n);
+  out.push({ kind: 'path', d: `M0 ${f(top + H)}H${f(W)}`, fill: null, stroke: { color: font.color, width: 0.75, alpha: 0.35 }, alpha: 1, el: el.id, tf });
+  for (let i = 0; i < n; i++) {
+    if (kind === 'stacked') {
+      const bw = Math.min(group * 0.56, 120), bx = group * i + (group - bw) / 2;
+      let yy = top + H;
+      series.forEach((s, si) => {
+        const v = val(s.values[i]), bh = (H * v) / max, color = colors[si % colors.length];
+        yy -= bh;
+        rect(bx, yy, bw, bh, color);
+        if (el.labels !== false && bh > font.size * 1.6) txt(fmtNum(v), bx + bw / 2, yy + bh / 2 + font.size * 0.35, 'c', { ...bold, color: on(color) });
+      });
+      if (el.labels !== false) txt(fmtNum(totals[i]), bx + bw / 2, yy - 5, 'c', { ...bold, size: font.size * 1.3 });
+    } else {
+      const bw = Math.min((group * 0.62) / Math.max(1, series.length), 70);
+      series.forEach((s, si) => {
+        const v = val(s.values[i]), bh = (H * v) / max, bx = group * i + (group - bw * series.length) / 2 + bw * si;
+        rect(bx, top + H - bh, bw - 2, bh, colors[si % colors.length]);
+        if (el.labels !== false) txt(fmtNum(v), bx + bw / 2 - 1, top + H - bh - 4, 'c', bold);
+      });
+    }
+    txt(String((data.labels || [])[i] ?? '').slice(0, 18), group * (i + 0.5), top + H + font.size * 1.4, 'c');
   }
   return out;
 }
