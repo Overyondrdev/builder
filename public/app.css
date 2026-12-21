@@ -467,3 +467,14 @@ body.is-present .pr-choose, body.is-present .page { background: var(--y-bg); min
 .ed-stage-wrap.zoomed { place-items: start; overflow: auto; }
 .ed-stage-wrap.zoomed .ed-stage { margin: 0 auto; }
 @media (max-width: 1100px) { .ed-prail { display: none !important; } .zoom-v { min-width: 0; } }
+
+/* Charts and infographics (Add panel, Add slide; the selected infographic's outline) */
+.ig-grid { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ig-pick { display: grid; gap: 4px; width: 100%; padding: 6px; border-radius: 10px; border: 1.5px solid var(--y-hair); background: var(--y-surface); text-align: left; cursor: pointer; }
+.ig-pick:hover, .ig-pick:focus-visible { border-color: var(--y-head); }
+.ig-pick .deck-thumb { display: block; border-radius: 4px; overflow: hidden; }
+.ig-pick .deck-thumb svg { display: block; width: 100%; height: auto; }
+.ig-name { font-size: 12px; font-weight: 600; color: var(--y-head); }
+.grp-box { position: absolute; border: 1px dashed #4F6B35; border-radius: 3px; pointer-events: none; box-shadow: 0 0 0 1px rgb(255 255 255 / .7); }
+.ig-slides { max-height: none; overflow: visible; }
+.ig-tone label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }

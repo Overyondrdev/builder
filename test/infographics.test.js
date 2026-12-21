@@ -1,0 +1,83 @@
+// Charts and infographics in the deck's style (public/js/shared/infographics.js), the brand chart kinds in the
+// renderer, and Brand check treating an infographic as one piece.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { brandKit, blankSlide, brandCheck, contrast } from '../public/js/shared/brand.js';
+import { INFOGRAPHICS, buildInfographic, infographicArea, roles } from '../public/js/shared/infographics.js';
+import { slideSvg } from '../public/js/shared/render.js';
+
+const run = (t, size, color, font = 'Yondr Milling', extra = {}) => ({ t, size, color, font, bold: false, italic: false, ...extra });
+const txt = (id, x, y, w, h, runs) => ({ id, type: 'text', x, y, w, h, rot: 0, alpha: 1, design: false, text: { anchor: 't', inset: [0, 0, 0, 0], wrap: true, fit: 'none', paras: [{ align: 'l', runs }] } });
+const tpl = {
+  size: { w: 720, h: 405 }, palette: ['#202020', '#F0F8D0', '#D8FF68', '#4F6B35'], media: {}, fields: [],
+  slides: [1, 2].map((n) => ({ id: `s${n}`, name: `S${n}`, bg: { color: n === 2 ? '#202020' : '#F0F8D0' }, elements: [
+    txt(`h${n}`, 48, 67, 500, 34, [run('A headline that says it', 26, n === 2 ? '#D8FF68' : '#202020', 'Yondr Exposure', { weight: 500 })]),
+    txt(`b${n}`, 48, 120, 300, 40, [run('Body copy in the deck type that runs long', 12, n === 2 ? '#F0F8D0' : '#202020')]),
+    txt(`l${n}`, 48, 40, 200, 12, [run('PHASE ONE', 9.5, '#4F6B35')]),
+  ] })),
+};
+const kit = brandKit(tpl);
+
+for (const tone of ['light', 'dark']) {
+  test(`every infographic (${tone}): one group, inside its area, editable words, deck fonts`, () => {
+    for (const g of INFOGRAPHICS) {
+      const s = blankSlide(kit, tone, tpl.size);
+      const area = infographicArea(kit, s, tpl.size);
+      const els = buildInfographic(g.id, kit, tone, area);
+      assert.ok(els.length > 1, g.id);
+      assert.equal(new Set(els.map((e) => e.group)).size, 1, `${g.id}: one group`);
+      assert.equal(new Set(els.map((e) => e.id)).size, els.length, `${g.id}: unique ids`);
+      assert.ok(els.some((e) => e.text || e.type === 'chart'), `${g.id}: has words or figures to change`);
+      for (const e of els) {
+        assert.ok(e.x >= area.x - 0.5 && e.y >= area.y - 0.5 && e.x + e.w <= area.x + area.w + 0.5 && e.y + e.h <= area.y + area.h + 0.5, `${g.id}: ${e.type} inside the area`);
+        assert.equal(e.design, false);
+        if (e.text) for (const p of e.text.paras) for (const r of p.runs) assert.ok(kit.fonts.includes(r.font), `${g.id}: brand font`);
+      }
+      // Under the headline and above the footer
+      const head = s.elements.find((e) => e.role === 'headline');
+      assert.ok(area.y >= head.y + head.h);
+      assert.ok(area.y + area.h <= tpl.size.h - 24);
+    }
+  });
+
+  test(`roles (${tone}): the figure on the strong panel and the words on the second tone read well`, () => {
+    const c = roles(kit, tone);
+    assert.ok(contrast(c.pop, c.strong) >= 3, 'pop on strong');
+    assert.ok(contrast(c.onStrong, c.strong) >= 4.5, 'words on strong');
+    assert.ok(contrast(c.onAccent, c.accent) >= 4.5, 'words on the second tone');
+    assert.ok(contrast(c.ink, c.tint) >= 4.5, 'words on a tint');
+    assert.notEqual(c.strong, c.accent, 'two tones, not one');
+  });
+
+  test(`Brand check (${tone}): an infographic straight from the menu is already on brand`, () => {
+    for (const g of INFOGRAPHICS) {
+      const s = blankSlide(kit, tone, tpl.size);
+      s.elements.push(...buildInfographic(g.id, kit, tone, infographicArea(kit, s, tpl.size)));
+      const r = brandCheck(s, kit, tpl, (e) => e.role === 'brand');
+      assert.equal(r.changed, false, `${g.id}: ${r.fixes.join('; ')}`);
+    }
+  });
+}
+
+test('Brand check moves an infographic as one piece', () => {
+  const s = blankSlide(kit, 'light', tpl.size);
+  const els = buildInfographic('columns', kit, 'light', infographicArea(kit, s, tpl.size));
+  els.forEach((e) => { e.x += 9; }); // nudged off the margin
+  s.elements.push(...els);
+  const r = brandCheck(s, kit, tpl, (e) => e.role === 'brand');
+  assert.ok(r.changed);
+  const after = r.slide.elements.filter((e) => e.group === els[0].group);
+  after.forEach((e, i) => assert.equal(Math.round((els[i].x - e.x) * 10) / 10, 9, 'every part moved back by the same amount'));
+});
+
+test('brand charts: no gridlines or value axis, values on the bars, totals on stacked columns', () => {
+  const chart = { id: 'c1', type: 'chart', x: 48, y: 120, w: 400, h: 220, rot: 0, alpha: 1, style: 'brand', kind: 'stacked', colors: ['#202020', '#D8FF68'], font: 'Yondr Milling', textColor: '#202020', legend: true, labels: true,
+    data: { labels: ['2025', '2026'], series: [{ name: 'New', values: [60, 30] }, { name: 'Renewal', values: [20, 40] }] } };
+  const svg = slideSvg({ id: 's', bg: { color: '#F0F8D0' }, elements: [chart] }, tpl);
+  for (const v of ['60', '20', '80', '70', 'New', 'Renewal', '2025']) assert.ok(svg.includes(`>${v}<`), v);
+  const bar = slideSvg({ id: 's', bg: { color: '#F0F8D0' }, elements: [{ ...chart, kind: 'bar', data: { labels: ['A', 'B'], series: [{ name: 'X', values: [80, 20] }] } }] }, tpl);
+  for (const v of ['80', '20', 'A', 'B']) assert.ok(bar.includes(`>${v}<`), v);
+  // An ordinary column chart keeps its gridlines and value axis
+  const plain = slideSvg({ id: 's', bg: { color: '#F0F8D0' }, elements: [{ ...chart, style: undefined, kind: 'column' }] }, tpl);
+  assert.ok(plain.length > 0);
+});

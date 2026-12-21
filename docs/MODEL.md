@@ -62,8 +62,14 @@ Types:
 - **`table`**: `{ cols: [widths pt], rows: [{ h, cells: [Cell] }] }`,
   Cell = `{ text: Text, fill: null | { color, alpha }, borders: { t, r, b, l: null | { color, width } }, span?: { c, r } }`
   (merged-away cells are `{ hidden: true }`).
-- **`chart`**: `{ kind: 'bar' | 'column' | 'line' | 'pie' | 'donut', data: { labels: [...], series: [{ name, values: [n] }] },
-  colors: [palette colours], legend: true, labels: true }`.
+- **`chart`**: `{ kind: 'column' | 'stacked' | 'bar' | 'line' | 'pie' | 'donut', data: { labels: [...], series: [{ name, values: [n] }] },
+  colors: [palette colours], legend: true, labels: true, style?: 'brand' }`. `stacked` stacks the series in one column
+  per label (total above); `bar` is horizontal (label, bar, value). `style: 'brand'` (and the `stacked` and `bar` kinds
+  always) draws the deck's look: no gridlines or value axis, one baseline hairline, values on the bars, small square
+  legend keys.
+
+Any element may carry **`group`** (an id shared by the parts of one infographic): the editor moves, copies and removes
+the parts together and Brand check treats them as one piece. Removing `group` (Ungroup) makes the parts independent.
 
 ## Text
 

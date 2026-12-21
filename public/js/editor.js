@@ -8,6 +8,7 @@ import { brandKit, blankSlide, brandCheck, styledText } from './shared/brand.js'
 import { detailsPanel, fieldSlides, filled } from './fields-ui.js';
 import { pickPicture } from './library-ui.js';
 import { thumbHtml } from './thumbs.js';
+import { INFOGRAPHICS, buildInfographic, infographicArea } from './shared/infographics.js';
 
 const SAVE_DELAY = 1200;
 const POLL_MS = 5000;
@@ -86,6 +87,9 @@ class Editor {
 
   slide() { return this.deck.slides[this.cur]; }
   el(id) { return this.slide()?.elements.find((e) => e.id === id); }
+  /** An element and the rest of its infographic (elements sharing a `group` move, copy and go together). */
+  members(el, s = this.slide()) { return el?.group ? s.elements.filter((e) => e.group === el.group) : el ? [el] : []; }
+  bounds(list) { const x = Math.min(...list.map((e) => e.x)), y = Math.min(...list.map((e) => e.y)); return { x, y, w: Math.max(...list.map((e) => e.x + e.w)) - x, h: Math.max(...list.map((e) => e.y + e.h)) - y }; }
   /** From the template (its place and style are locked; only its words change). */
   fromTemplate(el, s = this.slide()) {
     if (el.design || el.role === 'brand') return true; // the wordmark, rule and copyright line stay put
@@ -141,6 +145,7 @@ class Editor {
             <button type="button" class="btn sm ghost" data-insert="image">${ICON.image}<span>Picture</span></button>
             <button type="button" class="btn sm ghost" data-insert="table">${ICON.table}<span>Table</span></button>
             <button type="button" class="btn sm ghost" data-insert="chart">${ICON.chart}<span>Chart</span></button>
+            <button type="button" class="btn sm ghost" data-infographics title="Charts and infographics in the deck’s style">${ICON.infographic}<span>Infographic</span></button>
             <span class="sep"></span><button type="button" class="btn sm" data-brand-check title="Correct this slide to the deck’s brand: type, sizes, colours and spacing">${ICON.spark}<span>Brand check</span></button>
             <span class="grow"></span><span class="muted sm" data-slide-note></span>
             <span class="zoom" role="group" aria-label="Zoom"><button type="button" class="icon-btn" data-zoom="-1" aria-label="Zoom out" title="Zoom out (Ctrl −)">${ICON.minus}</button><button type="button" class="btn sm ghost zoom-v" data-zoom="fit" title="Fit the slide to the window (Ctrl 0)" aria-label="Zoom level; click to fit the window">Fit</button><button type="button" class="icon-btn" data-zoom="1" aria-label="Zoom in" title="Zoom in (Ctrl +)">${ICON.plus}</button></span></div>`}
@@ -281,11 +286,13 @@ class Editor {
       const label = el.text ? (el.text.paras.map((p) => p.runs.map((r) => r.t).join('')).join(' ').slice(0, 60) || 'Text') : el.type === 'image' ? (slot ? 'Photo to add' : 'Picture') : el.type;
       return html`<div class="hit${movable ? ' movable' : ' locked'}${el.text ? ' txt' : ''}${el.id === this.sel ? ' is-sel' : ''}${slot ? ' slot' : ''}${el.text && this.overflows(el) ? ' over' : ''}" data-hit="${el.id}" tabindex="${this.readOnly ? -1 : 0}" role="${el.text ? 'textbox' : 'button'}"
         aria-label="${el.type === 'image' ? label : `Text: ${label}. Press Enter to edit.`}" data-l="${pct(el.x, W)}" data-t="${pct(el.y, H)}" data-w="${pct(el.w, W)}" data-h="${pct(el.h, H)}">
-        ${el.id === this.sel && movable ? html`${['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((h) => html`<span class="hd hd-${h}" data-handle="${h}"></span>`)}` : ''}
+        ${el.id === this.sel && movable && !el.group ? html`${['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((h) => html`<span class="hd hd-${h}" data-handle="${h}"></span>`)}` : ''}
         ${el.text && this.overflows(el) ? html`<span class="over-tip">Too long for this space</span>` : ''}
       </div>`;
     });
-    render(this.$ov, html`${boxes}`);
+    const selEl = this.el(this.sel);
+    const g = selEl?.group ? this.bounds(this.members(selEl)) : null;
+    render(this.$ov, html`${g ? html`<div class="grp-box" aria-hidden="true" data-l="${pct(g.x, W)}" data-t="${pct(g.y, H)}" data-w="${pct(g.w, W)}" data-h="${pct(g.h, H)}"></div>` : ''}${boxes}`);
     this.$ov.querySelectorAll('.hit').forEach((h) => { const el = this.el(h.dataset.hit); if (el && el.rot) h.style.transform = `rotate(${el.rot}deg)`; });
   }
 
@@ -378,6 +385,9 @@ class Editor {
         <button type="button" class="ins" data-insert="chart">${ICON.chart}<strong>Chart</strong><span>Bar, line or pie in brand colours</span></button></div>
         ${this.slide()?.blank ? html`<h3 class="h3">From the other slides</h3><p class="muted sm">The deck’s own text styles, in the right colours for this background.</p>
           <ul class="plain style-list">${this.brand().styles.map((st) => html`<li><button type="button" class="style-pick" data-add-style="${st.id}"><span class="sp-name">${st.name}</span><span class="sp-sample" data-font="${st.font}" data-size="${Math.min(26, st.size)}" data-weight="${st.weight}" data-caps="${st.caps ? 1 : 0}">${st.sample || st.name}</span></button></li>`)}</ul>` : ''}
+        <h3 class="h3">Charts and infographics</h3>
+        <p class="muted sm">In the deck’s colours and type, with sample words and figures to replace.${this.slide()?.blank ? '' : ' Each one goes on a new blank slide after this one.'}</p>
+        <ul class="plain ig-grid">${INFOGRAPHICS.map((g) => html`<li><button type="button" class="ig-pick" data-infographic="${g.id}" title="${g.about}"><span class="deck-thumb">${thumbHtml(this.igPreview(g.id, this.tone()), this.deck, {})}</span><span class="ig-name">${g.name}</span></button></li>`)}</ul>
         <h3 class="h3">This slide</h3>
         <div class="stack"><button type="button" class="btn sm" data-brand-check>${ICON.spark} Brand check</button><button type="button" class="btn sm" data-dup-slide>${ICON.copy} Duplicate slide</button>
           <button type="button" class="btn sm" data-skip-slide>${this.slide()?.skip ? ICON.eye : ICON.eyeOff} ${this.slide()?.skip ? 'Include this slide' : 'Skip this slide'}</button></div>
@@ -392,7 +402,9 @@ class Editor {
     const palette = this.deck.palette.slice(0, 10);
     const common = html`<div class="stack">
       ${el.text ? html`<button type="button" class="btn sm" data-edit-text>${ICON.text} Edit text</button>` : ''}
-      ${this.movable(el) ? html`<button type="button" class="btn sm" data-dup-el>${ICON.copy} Duplicate</button><button type="button" class="btn sm" data-front>Bring forward</button><button type="button" class="btn sm" data-back>Send backward</button><button type="button" class="btn sm danger" data-del-el>${ICON.trash} Remove</button>`
+      ${el.group && this.movable(el) ? html`<button type="button" class="btn sm" data-dup-el>${ICON.copy} Duplicate infographic</button><button type="button" class="btn sm" data-ungroup>Ungroup</button><button type="button" class="btn sm danger" data-del-el>${ICON.trash} Remove infographic</button>
+        <p class="muted sm">It moves as one piece. Click its words to change them; Ungroup to move or resize the parts.</p>`
+        : this.movable(el) ? html`<button type="button" class="btn sm" data-dup-el>${ICON.copy} Duplicate</button><button type="button" class="btn sm" data-front>Bring forward</button><button type="button" class="btn sm" data-back>Send backward</button><button type="button" class="btn sm danger" data-del-el>${ICON.trash} Remove</button>`
         : el.type === 'text' && !this.fromTemplate(el) ? html`<button type="button" class="btn sm danger" data-del-el>${ICON.trash} Remove</button>`
         : html`<p class="muted sm">${ICON.lock} Part of the template. Its words can change; its place and style stay on brand.</p>`}</div>`;
     let body = '';
@@ -416,13 +428,13 @@ class Editor {
         ${!el.design ? html`<div class="row"><button type="button" class="btn sm" data-tbl-op="row+">Add row</button><button type="button" class="btn sm" data-tbl-op="row-">Remove row</button><button type="button" class="btn sm" data-tbl-op="col+">Add column</button><button type="button" class="btn sm" data-tbl-op="col-">Remove column</button></div>` : ''}`;
     } else if (el.type === 'chart') {
       const d = el.data;
-      body = html`<h3 class="h3">Chart</h3><label class="field"><span>Kind</span><select class="input" data-chart-kind>${['column', 'line', 'pie', 'donut'].map((k) => html`<option value="${k}" ${el.kind === k ? 'selected' : ''}>${k[0].toUpperCase() + k.slice(1)}</option>`)}</select></label>
+      body = html`<h3 class="h3">Chart</h3><label class="field"><span>Kind</span><select class="input" data-chart-kind>${[['column', 'Column'], ['stacked', 'Stacked columns'], ['bar', 'Horizontal bars'], ['line', 'Line'], ['pie', 'Pie'], ['donut', 'Donut']].map(([k, l]) => html`<option value="${k}" ${el.kind === k ? 'selected' : ''}>${l}</option>`)}</select></label>
         <div class="tbl-edit chart-data" data-chart><div class="tr"><span class="sm muted">Label</span>${d.series.map((s, si) => html`<input class="input sm" data-series-name="${si}" value="${s.name}" aria-label="Series ${si + 1} name" />`)}</div>
         ${d.labels.map((l, li) => html`<div class="tr"><input class="input sm" data-label="${li}" value="${l}" aria-label="Label ${li + 1}" />${d.series.map((s, si) => html`<input class="input sm" inputmode="decimal" data-val="${si}:${li}" value="${s.values[li] ?? ''}" aria-label="${s.name}, ${l}" />`)}</div>`)}</div>
         <div class="row"><button type="button" class="btn sm" data-chart-op="row+">Add row</button><button type="button" class="btn sm" data-chart-op="row-">Remove row</button>${el.kind === 'pie' || el.kind === 'donut' ? '' : html`<button type="button" class="btn sm" data-chart-op="series+">Add series</button><button type="button" class="btn sm" data-chart-op="series-">Remove series</button>`}</div>
         <p class="muted sm">Use figures from an approved source; the brand voice check flags numbers it can’t match.</p>`;
-    } else body = html`<p class="muted sm">A shape from the template.</p>`;
-    render(p, html`<header class="pn-head"><h2>${el.type === 'image' ? 'Picture' : el.type === 'table' ? 'Table' : el.type === 'chart' ? 'Chart' : 'Text'}</h2>${closeX}</header>${body}${common}`);
+    } else body = html`<p class="muted sm">${el.group ? 'A shape in an infographic, in the deck’s colours.' : 'A shape from the template.'}</p>`;
+    render(p, html`<header class="pn-head"><h2>${el.group ? 'Infographic' : el.type === 'image' ? 'Picture' : el.type === 'table' ? 'Table' : el.type === 'chart' ? 'Chart' : 'Text'}</h2>${closeX}</header>${body}${common}`);
   }
 
   drawVoice() {
@@ -506,6 +518,9 @@ class Editor {
       if ('editText' in d) { const el = this.el(this.sel); if (el) this.editText(el); return; }
       if ('dupEl' in d) return this.duplicateEl();
       if ('delEl' in d) return this.removeEl();
+      if ('ungroup' in d) return this.ungroup();
+      if (d.infographic) return this.insertInfographic(d.infographic);
+      if ('infographics' in d) { this.showInfographics(); return; }
       if ('front' in d || 'back' in d) return this.reorderEl('front' in d ? 1 : -1);
       if (d.size) return this.textSize(Number(d.size));
       if (d.align) return this.textAlign(d.align);
@@ -543,6 +558,15 @@ class Editor {
       e.preventDefault();
       const step = e.shiftKey ? 10 : 1;
       this.pushUndo();
+      if (el.group) {
+        const list = this.members(el), b = this.bounds(list), W = this.deck.size.w, H = this.deck.size.h;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        const ddx = clamp(b.x + dx, 0, W - b.w) - b.x, ddy = clamp(b.y + dy, 0, H - b.h) - b.y;
+        list.forEach((m) => { m.x += ddx; m.y += ddy; });
+        this.track('element.move', { element: el.id, detail: { group: true } });
+        this.changed();
+        return;
+      }
       if (e.key === 'ArrowLeft') el.x -= step; if (e.key === 'ArrowRight') el.x += step;
       if (e.key === 'ArrowUp') el.y -= step; if (e.key === 'ArrowDown') el.y += step;
       this.keepInside(el);
@@ -573,6 +597,7 @@ class Editor {
     e.preventDefault();
     if (this.sel !== el.id) this.select(el.id);
     const s = this.scale();
+    if (el.group && !handle) return this.dragGroup(e, el);
     const start = { x: e.clientX, y: e.clientY, el: { x: el.x, y: el.y, w: el.w, h: el.h } };
     const aspect = el.type === 'image' ? el.w / el.h : null;
     let undoPushed = false;
@@ -616,6 +641,47 @@ class Editor {
       this.drawGuides([]);
       if (this.dragMoved) { this.track(handle ? 'element.resize' : 'element.move', { element: el.id }); this.changed(); setTimeout(() => { this.dragMoved = false; }, 0); }
     };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+  /** Drag a whole infographic: every member moves by the same amount, snapping its outer edges. */
+  dragGroup(e, el) {
+    const list = this.members(el);
+    const s = this.scale();
+    const W = this.deck.size.w, H = this.deck.size.h;
+    const b0 = this.bounds(list);
+    const from = list.map((m) => ({ m, x: m.x, y: m.y }));
+    const others = this.slide().elements.filter((o) => !list.includes(o));
+    const xs = [0, W / 2, W, 36, W - 36, this.brand().margin.x, this.brand().margin.right, ...others.flatMap((o) => [o.x, o.x + o.w])];
+    const ys = [0, H / 2, H, 36, H - 36, ...others.flatMap((o) => [o.y, o.y + o.h])];
+    const snap = (v, l) => { let best = null; for (const c of l) if (Math.abs(c - v) <= SNAP && (best == null || Math.abs(c - v) < Math.abs(best - v))) best = c; return best; };
+    let undoPushed = false, dx = 0, dy = 0;
+    const move = (ev) => {
+      let mx = (ev.clientX - e.clientX) / s, my = (ev.clientY - e.clientY) / s;
+      if (!this.dragMoved && Math.hypot(mx, my) * s < 3) return;
+      if (!undoPushed) { this.pushUndo(); undoPushed = true; }
+      this.dragMoved = true;
+      document.documentElement.classList.add('dragging');
+      const g = [];
+      let nx = b0.x + mx, ny = b0.y + my;
+      for (const off of [0, b0.w / 2, b0.w]) { const sx = snap(nx + off, xs); if (sx != null) { nx = sx - off; g.push({ x: sx }); break; } }
+      for (const off of [0, b0.h / 2, b0.h]) { const sy = snap(ny + off, ys); if (sy != null) { ny = sy - off; g.push({ y: sy }); break; } }
+      nx = clamp(nx, 0, Math.max(0, W - b0.w)); ny = clamp(ny, 0, Math.max(0, H - b0.h));
+      dx = nx - b0.x; dy = ny - b0.y;
+      from.forEach((f) => { f.m.x = Math.round((f.x + dx) * 10) / 10; f.m.y = Math.round((f.y + dy) * 10) / 10; });
+      this.drawGuides(g);
+      this.drawStageFast();
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.documentElement.classList.remove('dragging');
+      this.drawGuides([]);
+      if (this.dragMoved) { this.track('element.move', { element: el.id, detail: { group: true } }); this.changed(); setTimeout(() => { this.dragMoved = false; }, 0); }
+    };
+    e.preventDefault();
+    if (this.sel !== el.id) this.select(el.id);
+    this.dragMoved = false;
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   }
@@ -812,6 +878,17 @@ class Editor {
   duplicateEl() {
     const el = this.el(this.sel);
     if (!el || el.design) return;
+    if (el.group) {
+      const list = this.members(el), b = this.bounds(list), H = this.deck.size.h;
+      const s = this.slide(), g = uid('g'), dy = b.y + b.h * 2 + 12 <= H ? b.h + 12 : 12;
+      this.pushUndo();
+      const copies = list.map((m) => ({ ...clone(m), id: uid('e'), group: g, y: m.y + dy, x: m.x + (dy === 12 ? 12 : 0) }));
+      s.elements.push(...copies);
+      this.track('element.add', { element: copies[0].id, detail: { type: 'infographic', from: 'duplicate' } });
+      this.changed();
+      this.select(copies.find((c) => c.text)?.id || copies[0].id);
+      return;
+    }
     this.pushUndo();
     const copy = { ...clone(el), id: uid('e'), x: el.x + 12, y: el.y + 12 };
     this.keepInside(copy);
@@ -826,17 +903,84 @@ class Editor {
     if (!el || el.design) return;
     this.pushUndo();
     const s = this.slide();
-    s.elements = s.elements.filter((x) => x !== el);
-    this.track('element.remove', { element: el.id, detail: { type: el.type } });
+    const gone = new Set(this.members(el));
+    s.elements = s.elements.filter((x) => !gone.has(x));
+    this.track('element.remove', { element: el.id, detail: { type: el.group ? 'infographic' : el.type } });
     this.sel = null;
     this.changed();
     this.panel = 'insert';
     this.drawPanel();
     toast('Removed.', { action: 'Undo', onAction: () => this.undo() });
   }
+  ungroup() {
+    const el = this.el(this.sel);
+    if (!el?.group) return;
+    this.pushUndo();
+    this.members(el).forEach((m) => { delete m.group; });
+    this.track('element.edit', { element: el.id, detail: { ungroup: true } });
+    this.changed();
+    this.drawPanel();
+    toast('Ungrouped. Each part now moves on its own.', { action: 'Undo', onAction: () => this.undo() });
+  }
+  /** Open the Add panel at the charts and infographics. */
+  showInfographics() {
+    if (this.editing) this.finishText();
+    this.sel = null;
+    this.drawOverlay();
+    if (this.panelMin) { this.panel = 'insert'; this.flyout = true; this.drawPanel(); this.applyFold(); } else { this.panel = 'insert'; this.drawPanel(); }
+    const grid = this.$panel.querySelector('.ig-grid');
+    grid?.previousElementSibling?.previousElementSibling?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    grid?.querySelector('button')?.focus({ preventScroll: true });
+  }
+  /** A preview of each infographic on a blank slide in this tone (cached; the kit doesn't change while editing). */
+  igPreview(id, tone) {
+    this.igCache = this.igCache || {};
+    const k = `${id}:${tone}`;
+    if (!this.igCache[k]) {
+      const kit = this.brand();
+      const sl = blankSlide(kit, tone, this.deck.size);
+      sl.elements = sl.elements.filter((e) => e.role === 'brand' || e.role === 'headline');
+      const h = sl.elements.find((e) => e.role === 'headline');
+      if (h) h.text.paras[0].runs[0].t = INFOGRAPHICS.find((g) => g.id === id)?.name || '';
+      sl.elements.push(...buildInfographic(id, kit, tone, infographicArea(kit, sl, this.deck.size)));
+      this.igCache[k] = sl;
+    }
+    return this.igCache[k];
+  }
+  /** Is the infographic area of this blank slide free (only the eyebrow, headline and brand furniture)? */
+  igRoom(s) {
+    const a = infographicArea(this.brand(), s, this.deck.size);
+    return !s.elements.some((e) => e.role !== 'brand' && e.role !== 'eyebrow' && e.role !== 'headline' && e.x < a.x + a.w && e.x + e.w > a.x && e.y < a.y + a.h && e.y + e.h > a.y);
+  }
+  /** Add an infographic: in the open area of a blank slide, or on a new blank slide after this one. */
+  insertInfographic(id, opts = {}) {
+    if (this.readOnly || !INFOGRAPHICS.some((g) => g.id === id)) return;
+    if (this.editing) this.finishText();
+    const kit = this.brand();
+    const cur = this.slide();
+    const tone = opts.tone || this.tone(cur);
+    let s = cur, added = false;
+    this.pushUndo();
+    if (opts.newSlide || !cur.blank || !this.igRoom(cur)) {
+      s = blankSlide(kit, tone, this.deck.size);
+      const g = INFOGRAPHICS.find((x) => x.id === id);
+      s.name = g.name;
+      this.deck.slides.splice(this.cur + 1, 0, s);
+      this.cur += 1;
+      this.orderDirty = true;
+      added = true;
+      this.track('slide.add', { slide: null, detail: { blank: tone, infographic: id } });
+    }
+    const els = buildInfographic(id, kit, s.blank || tone, infographicArea(kit, s, this.deck.size));
+    s.elements.push(...els);
+    this.track('element.add', { element: els[0].id, detail: { type: 'infographic', id } });
+    this.changed(added);
+    this.select(els.find((e) => e.text)?.id || els[0].id);
+    if (added && !opts.newSlide) toast(cur.blank ? 'Added on a new slide after this one: this slide’s open area is taken.' : 'Added on a new blank slide after this one, so the template’s layout stays as it is.', { action: 'Undo', onAction: () => this.undo(), ms: 7000 });
+  }
   reorderEl(dir) {
     const s = this.slide(); const el = this.el(this.sel);
-    if (!el || el.design) return;
+    if (!el || el.design || el.group) return;
     const i = s.elements.indexOf(el); const j = clamp(i + dir, 0, s.elements.length - 1);
     if (i === j) return;
     this.pushUndo();
@@ -1130,11 +1274,21 @@ class Editor {
       <h3 class="h3">Start blank</h3>
       <ul class="layout-grid blank-grid">${['light', 'dark'].map((tone) => html`<li class="layout"><button type="button" class="blank-pick" data-blank="${tone}"><span class="deck-thumb">${thumbHtml(blankSlide(this.brand(), tone, this.deck.size), this.deck, this.values)}</span>
         <strong class="sm">${tone === 'dark' ? 'Off-black' : 'Off-white'}</strong><span class="muted sm">An eyebrow and a headline in the deck’s type; add text, pictures, tables and charts.</span></button></li>`)}</ul>
+      <h3 class="h3">Chart or infographic</h3>
+      <div class="row ig-tone" role="radiogroup" aria-label="Background"><label><input type="radio" name="ig-tone" value="light" ${this.tone() === 'light' ? 'checked' : ''} /> Off-white</label><label><input type="radio" name="ig-tone" value="dark" ${this.tone() === 'dark' ? 'checked' : ''} /> Off-black</label></div>
+      <ul class="layout-grid ig-slides">${INFOGRAPHICS.map((g) => html`<li class="layout"><button type="button" class="blank-pick" data-ig-slide="${g.id}"><span class="deck-thumb" data-ig-thumb="${g.id}">${thumbHtml(this.igPreview(g.id, this.tone()), this.deck, {})}</span>
+        <strong class="sm">${g.name}</strong><span class="muted sm">${g.about}</span></button></li>`)}</ul>
       <h3 class="h3">From the template</h3>
       <p class="muted sm">These match the deck’s design. “Blank” keeps the design and clears the content for you to write.</p>
       <ul class="layout-grid">${src.map((s, k) => html`<li class="layout"><span class="deck-thumb">${thumbHtml(s, srcDeck, this.values)}</span><strong class="sm">${s.name}</strong>
         <span class="row"><button type="button" class="btn sm" data-add="${k}">Add as is</button><button type="button" class="btn sm ghost" data-add-blank="${k}">Add blank</button></span></li>`)}</ul></div>`, { wide: true, labelledBy: 'as-h' });
+    dlg.addEventListener('change', (e) => {
+      if (e.target.name !== 'ig-tone') return;
+      dlg.querySelectorAll('[data-ig-thumb]').forEach((t) => render(t, html`${thumbHtml(this.igPreview(t.dataset.igThumb, e.target.value), this.deck, {})}`));
+    });
     dlg.addEventListener('click', (e) => {
+      const ig = e.target.closest('[data-ig-slide]');
+      if (ig) { const tone = dlg.querySelector('[name="ig-tone"]:checked')?.value || 'light'; close(); this.insertInfographic(ig.dataset.igSlide, { tone, newSlide: true }); return; }
       const bl = e.target.closest('[data-blank]');
       if (bl) {
         const ns = blankSlide(this.brand(), bl.dataset.blank, this.deck.size);
