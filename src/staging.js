@@ -208,7 +208,9 @@ export async function withRibbon(res) {
   const headers = new Headers(res.headers);
   headers.delete('etag');
   headers.delete('content-length');
-  headers.set('cache-control', 'private, no-cache');
+  // no-transform: Cloudflare then doesn't add its Web Analytics beacon to staging pages, so test runs never count as
+  // visits in the overyondrdev.com analytics (owner, 2 Jan 2027).
+  headers.set('cache-control', 'private, no-cache, no-transform');
   return new Response(out, { status: res.status, headers });
 }
 
