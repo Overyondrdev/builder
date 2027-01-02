@@ -51,10 +51,10 @@ test('the app shell: the UI kit and brand type in order, a strict CSP, no framin
   const policy = r.res.headers.get('content-security-policy');
   assert.equal(policy, csp(false, 'builder.overyondrdev.com'));
   assert.match(policy, /default-src 'none'/);
-  assert.match(policy, /script-src 'self' https:\/\/auth\.overyondrdev\.com https:\/\/feedback\.overyondrdev\.com;/);
+  assert.match(policy, /script-src 'self' https:\/\/static\.cloudflareinsights\.com https:\/\/auth\.overyondrdev\.com https:\/\/feedback\.overyondrdev\.com;/);
   assert.doesNotMatch(policy, /script-src[^;]*unsafe/);
   assert.match(policy, /img-src 'self' data: blob: https:\/\/feedback\.overyondrdev\.com https:\/\/lh3\.googleusercontent\.com;/);
-  assert.match(policy, /connect-src 'self' https:\/\/auth\.overyondrdev\.com https:\/\/feedback\.overyondrdev\.com wss:\/\/builder\.overyondrdev\.com;/);
+  assert.match(policy, /connect-src 'self' https:\/\/cloudflareinsights\.com https:\/\/auth\.overyondrdev\.com https:\/\/feedback\.overyondrdev\.com wss:\/\/builder\.overyondrdev\.com;/);
   assert.match(policy, /font-src 'self'/);
   assert.match(policy, /worker-src 'self' blob:/);
   assert.match(policy, /frame-ancestors 'none'/);

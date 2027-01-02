@@ -17,8 +17,8 @@ export const STAGING_FEEDBACK = 'https://staging-feedback.overyondrdev.com';
 export function csp(staging = false, host = '', secure = true) {
   const fb = staging ? STAGING_FEEDBACK : FEEDBACK;
   const wss = host ? ` ${secure ? 'wss' : 'ws'}://${host}` : '';
-  return `default-src 'none'; script-src 'self' ${PEOPLE} ${fb}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${fb} ${PHOTOS}; ` +
-    `font-src 'self' ${fb}; connect-src 'self' ${PEOPLE} ${fb}${wss}; media-src 'self' blob:; worker-src 'self' blob:; ` +
+  return `default-src 'none'; script-src 'self' https://static.cloudflareinsights.com ${PEOPLE} ${fb}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${fb} ${PHOTOS}; ` +
+    `font-src 'self' ${fb}; connect-src 'self' https://cloudflareinsights.com ${PEOPLE} ${fb}${wss}; media-src 'self' blob:; worker-src 'self' blob:; ` +
     `manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
 }
 

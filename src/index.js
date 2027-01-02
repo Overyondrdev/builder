@@ -11,7 +11,7 @@
 // Static files are bundled into the script (src/static.generated.js, from public/), so the sign-in check runs first.
 import { handleApi } from './api.js';
 import { currentUser, roleOf } from './auth.js';
-import { COMMON, csrfProblem, isAllowedOrigin, json } from './http.js';
+import { COMMON, csrfProblem, etagMatches, isAllowedOrigin, json } from './http.js';
 import { APP_ROUTE, csp, widgetTag } from './pages.js';
 import { opsHealth } from './ops-roles.js';
 import { mayJoinLive } from './router.js';
@@ -21,6 +21,8 @@ import { FILES } from './static.generated.js';
 import { retry } from './util.js';
 import { serveFont } from './yondr-fonts.js';
 import { loginUrl } from './yondr-session.js';
+
+
 
 // The live rooms' Durable Object class (binding LIVE in wrangler.jsonc). Only entrypoints may be exported from this
 // module (workerd treats every named export as one): helpers live in ./pages.js.
@@ -50,7 +52,7 @@ function serveStatic(request, path) {
   if (!f) return notFound();
   const headers = { ...COMMON, 'content-type': f.type, 'cache-control': cacheControl(path, new URL(request.url).searchParams.has('v')), etag: f.etag };
   if (path.startsWith('/fonts/')) headers['cross-origin-resource-policy'] = 'same-origin';
-  if (request.headers.get('if-none-match') === f.etag) return new Response(null, { status: 304, headers });
+  if (etagMatches(request.headers.get('if-none-match'), f.etag)) return new Response(null, { status: 304, headers });
   return new Response(request.method === 'HEAD' ? null : fileBody(path, f), { headers });
 }
 
@@ -65,7 +67,7 @@ async function serveShell(request, env) {
     ...COMMON, 'content-type': f.type, 'cache-control': 'private, no-cache', etag,
     'content-security-policy': csp(isStaging(env), url.host, url.protocol === 'https:'), 'x-frame-options': 'DENY',
   };
-  if (request.headers.get('if-none-match') === etag && !isStaging(env)) return new Response(null, { status: 304, headers });
+  if (etagMatches(request.headers.get('if-none-match'), etag) && !isStaging(env)) return new Response(null, { status: 304, headers });
   const html = tag ? f.text.replace(/<\/head>/i, `    ${tag}\n  </head>`) : f.text;
   const page = new Response(request.method === 'HEAD' ? null : html, { headers });
   return isStaging(env) && request.method !== 'HEAD' ? withRibbon(page) : page; // staging: the "STAGING · test data" ribbon
